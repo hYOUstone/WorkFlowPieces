@@ -58,7 +58,10 @@ export async function storePieceFile(upload){
 export async function removePieceFile(path){
  try{
   await unlink(path);
+  return true;
  }catch(error){
-  if(error.code!=='ENOENT')console.error('Nie udało się usunąć pliku kawałka:',error);
+  if(error.code==='ENOENT')return true;
+  console.error('Nie udało się usunąć pliku kawałka:',error);
+  return false;
  }
 }

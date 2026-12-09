@@ -14,7 +14,7 @@ function apiError({ status, data }) {
       ? `API nie zwróciło oczekiwanej odpowiedzi (HTTP ${status}).`
       : 'Nie można połączyć się z API.';
   }
-  return Object.assign(new Error(message), { status });
+  return Object.assign(new Error(message), { status, code: data?.code });
 }
 
 export function createApi($http, $q) {

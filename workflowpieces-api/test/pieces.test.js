@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -315,5 +315,58 @@ test('kawałki w API i PostgreSQL', {
     assert.deepEqual(updated.data.pliki.obrazy.slice(0, 9), obrazy.slice(1));
     assert.equal(updated.data.pliki.obrazy[9].nazwa, 'drugi.png');
     assert.deepEqual(updated.data.pliki.film, film);
+  });
+
+  await t.test('administrator trwale usuwa kawałek, jego historię i pliki, a użytkownik może tylko dezaktywować', async () => {
+    const { rows: [member] } = await query(
+      'INSERT INTO users(username,email,password_hash) VALUES($1,$2,$3) RETURNING id,role',
+      ['member', 'member@example.test', 'unused'],
+    );
+    const memberAuth = { Authorization: `Bearer ${accessToken(member)}` };
+    const created = await request('POST', '', media({ nazwa: 'Do usunięcia' }, imagePart, secondImage, videoPart));
+    const kept = await request('POST', '', media({ nazwa: 'Pozostaje w bazie' }, imagePart));
+    assert.equal(created.status, 201);
+    assert.equal(kept.status, 201);
+    const { id, pliki } = created.data;
+    const path = `/${id}`;
+    const permanentPath = `${path}/permanent`;
+    assert.equal((await request('PATCH', path, { kawalek: 'Zmieniony opis' })).status, 200);
+    assert.equal((await request('GET', `${path}/history`)).data.length, 1);
+
+    assert.equal((await request('DELETE', permanentPath, undefined, {})).status, 401);
+    assert.equal((await request('DELETE', permanentPath, undefined, memberAuth)).status, 403);
+    assert.equal((await request('DELETE', `/${id}e0/permanent`)).status, 400);
+    const deactivated = await request('DELETE', path, undefined, memberAuth);
+    assert.equal(deactivated.status, 200);
+    assert.equal(deactivated.data.aktywny, false);
+    assert.deepEqual((await request('GET', path)).data.pliki, pliki);
+    assert.deepEqual((await request('GET', `${path}/file/film`)).data, mp4Header);
+
+    const deleted = await request('DELETE', permanentPath);
+    assert.equal(deleted.status, 204);
+    assert.equal(deleted.data.length, 0);
+    assert.equal((await request('GET', path)).status, 404);
+    assert.equal((await request('DELETE', permanentPath)).status, 404);
+    assert.equal((await query('SELECT 1 FROM files WHERE piece_id=$1', [id])).rowCount, 0);
+    assert.equal((await query('SELECT 1 FROM piece_history WHERE piece_id=$1', [id])).rowCount, 0);
+    for (const file of [...pliki.obrazy, pliki.film]) {
+      await assert.rejects(readFile(join(uploads, file.path)), { code: 'ENOENT' });
+    }
+    assert.deepEqual((await request('GET', `/${kept.data.id}/file/obraz`)).data, png);
+  });
+
+  await t.test('zgłasza błąd czyszczenia dysku po usunięciu rekordu i sprząta pozostałe pliki', async () => {
+    const created = await request('POST', '', media({ nazwa: 'Próba sprzątania' }, imagePart, videoPart));
+    assert.equal(created.status, 201);
+    const { id, pliki } = created.data;
+    const imagePath = join(uploads, pliki.obrazy[0].path);
+    await unlink(imagePath);
+    await mkdir(imagePath);
+
+    const deleted = await request('DELETE', `/${id}/permanent`);
+    assert.equal(deleted.status, 500);
+    assert.equal(deleted.data.code, 'PIECE_FILE_CLEANUP_FAILED');
+    assert.equal((await request('GET', `/${id}`)).status, 404);
+    await assert.rejects(readFile(join(uploads, pliki.film.path)), { code: 'ENOENT' });
   });
 });

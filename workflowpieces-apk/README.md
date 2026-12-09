@@ -42,6 +42,7 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   niego. W edycji możesz dopisywać i usuwać pojedyncze obrazy, nie zmieniając filmu.
   W kolumnie **Akcje** ikona oka otwiera podgląd także bez załączników, ołówek
   otwiera edycję, a przekreślone kółko dezaktywuje aktywny kawałek po potwierdzeniu.
+  Po najechaniu na każdą ikonę pojawia się opis akcji.
   Jeśli są zdjęcia, przewijaj galerię w poziomie albo użyj
   przycisków **Poprzedni obraz** i **Następny obraz**.
   Kliknij zdjęcie, aby otworzyć powiększoną galerię. Przewijaj w poziomie,
@@ -49,4 +50,6 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   i wraca do ostatnio oglądanego zdjęcia.
   Film i przyciski pobierania są w tym samym panelu.
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
-- Administrator może tworzyć i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.
+- Administrator może użyć ikony kosza w kolumnie **Akcje**, aby po potwierdzeniu
+  trwale usunąć kawałek, jego załączniki i historię zmian. Może też tworzyć
+  i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.

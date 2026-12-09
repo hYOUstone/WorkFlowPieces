@@ -248,6 +248,23 @@ function AppController(api, $q, $scope, $window) {
     }));
   };
 
+  vm.deletePiece = ({ id, nazwa }) => {
+    if (!$window.confirm(`Trwale usunąć kawałek "${nazwa}" wraz z załącznikami i historią? Tej operacji nie można cofnąć.`)) return;
+    return run(() => api.request('DELETE', `${piecePath(id)}/permanent`).then(() => null, (error) => {
+      if (error.code !== 'PIECE_FILE_CLEANUP_FAILED') throw error;
+      return error;
+    }).then((cleanupError) => {
+      if (vm.pieceDraft?.id === id) vm.pieceDraft = null;
+      if (vm.preview?.piece.id === id) vm.closePreview();
+      if (cleanupError) vm.error = cleanupError.message;
+      else vm.notice = 'Usunięto kawałek.';
+      return loadPieces(vm.pieces.page).catch((error) => {
+        if (cleanupError) throw new Error(`${cleanupError.message} ${error.message}`);
+        throw error;
+      });
+    }));
+  };
+
   vm.newUser = () => { vm.userDraft = { username: '', email: '', role: 'user', password: '' }; };
   vm.editUser = (user) => { vm.userDraft = { ...user, password: '' }; };
   vm.saveUser = () => run(() => {

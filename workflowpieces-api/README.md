@@ -54,6 +54,7 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 | POST | /api/pieces | Utworzenie | Bearer JWT |
 | PATCH/PUT | /api/pieces/:id | Aktualizacja | Bearer JWT |
 | DELETE | /api/pieces/:id | Dezaktywacja (soft delete) | Bearer JWT |
+| DELETE | /api/pieces/:id/permanent | Trwałe usunięcie wraz z załącznikami i historią | Admin |
 | GET | /api/pieces/:id/history | Historia aktualizacji | Admin |
 | GET | /api/health | Stan bazy | Nie |
 
@@ -79,7 +80,7 @@ curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/j
 ### Ważne
 
 - Publiczny endpoint rejestracji nie istnieje.
-- `DELETE` oznacza dezaktywację, nie fizyczne usunięcie.
+- `DELETE /api/pieces/:id` nadal oznacza tylko dezaktywację. `DELETE /api/pieces/:id/permanent` trwale usuwa kawałek, jego załączniki oraz historię i zwraca `204`. Jeśli rekordy usunięto z bazy, ale nie udało się usunąć wszystkich plików z dysku, odpowiedzią jest `500` z kodem `PIECE_FILE_CLEANUP_FAILED`; szczegóły pozostają w logu serwera.
 - Historia zapisuje poprzedni stan przy PUT/PATCH. Soft delete nie tworzy osobnego wpisu w historii (do rozbudowy).
 - Produkcja: HTTPS na reverse proxy, silne sekrety, backup bazy, aktualizacje zależności, zarządzanie migracjami, testy automatyczne i dodatkowe ograniczenie dostępu do danych według ról/właścicieli.
 - JWT trzymaj w pamięci klienta, refresh token najlepiej przenieść do HttpOnly Secure cookie przy wdrożeniu przeglądarkowym. Aktualny przykład zwraca oba tokeny w JSON.
@@ -87,7 +88,7 @@ curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/j
 ## Role i uprawnienia
 
 - `admin`: zarządza kontami (tworzenie, lista, zmiana roli, aktywności i hasła), wszystkimi kawałkami oraz historią.
-- `user`: logowanie, profil, CRUD kawałków; brak dostępu do zarządzania kontami i historii.
+- `user`: logowanie, profil, dodawanie, odczyt, edycja i dezaktywacja kawałków; brak dostępu do trwałego usuwania, zarządzania kontami i historii.
 - Konta tworzy wyłącznie admin przez `POST /api/users`. Brak publicznej rejestracji.
 - Zablokowanie konta lub zmiana roli unieważnia refresh tokeny. Access token jest dodatkowo weryfikowany z bazą przy każdym żądaniu.
 - Nie można zablokować ostatniego aktywnego administratora ani odebrać sobie własnych uprawnień.

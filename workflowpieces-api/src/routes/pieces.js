@@ -1,4 +1,4 @@
-import {join} from 'node:path';
+import {basename,join} from 'node:path';
 import {Router} from 'express';
 import {z} from 'zod';
 import {pool,query} from '../db.js';
@@ -6,8 +6,8 @@ import {requireAuth,requireAdmin} from '../middleware/auth.js';
 import {maxPieceImages,receivePieceFiles,removePieceFile,storePieceFile,uploadDirectory} from '../utils/piece-files.js';
 const router=Router();router.use(requireAuth);
 const schema=z.object({nazwa:z.string().trim().min(1),kawalek:z.string().max(100000).nullable().optional(),aktywny:z.boolean().optional()}).strict();
-const fileId=z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value=>value.length<19||value<='9223372036854775807');
-const editSchema=schema.partial().extend({usun_obrazy:z.array(fileId).max(maxPieceImages).optional(),usun_film:z.boolean().optional()});
+const bigintId=z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value=>value.length<19||value<='9223372036854775807');
+const editSchema=schema.partial().extend({usun_obrazy:z.array(bigintId).max(maxPieceImages).optional(),usun_film:z.boolean().optional()});
 const idOf=req=>{const p=z.coerce.number().int().positive().safeParse(req.params.id);return p.success?p.data:null;};
 const fileMetadataSql="jsonb_build_object('id',f.id::text,'path',f.path,'nazwa',f.nazwa,'mime_type',f.mime_type)";
 const pieceFilesSql=pieceId=>`(
@@ -148,7 +148,7 @@ router.get('/:id/file/:plikId',async(req,res,next)=>{try{
  const id=idOf(req);if(!id)return res.status(400).json({error:'Nieprawidłowe ID'});
  const {plikId}=req.params;
  const byKind=plikId==='obraz'||plikId==='film';
- if(!byKind&&!fileId.safeParse(plikId).success)return res.status(400).json({error:'Nieprawidłowy identyfikator pliku.'});
+ if(!byKind&&!bigintId.safeParse(plikId).success)return res.status(400).json({error:'Nieprawidłowy identyfikator pliku.'});
  const {rows:[plik]}=await query(`SELECT path,nazwa,mime_type FROM files WHERE piece_id=$1 AND ${byKind?'rodzaj':'id'}=$2 ORDER BY id LIMIT 1`,[id,plikId]);
  if(!plik)return res.status(404).json({error:'Kawałek nie ma pliku.'});
  res.attachment(plik.nazwa).type(plik.mime_type).set('Cache-Control','private, no-store');
@@ -163,5 +163,48 @@ router.get('/:id/file/:plikId',async(req,res,next)=>{try{
  });
  }catch(e){next(e);}});
 router.delete('/:id',async(req,res,next)=>{try{const id=idOf(req);if(!id)return res.status(400).json({error:'Nieprawidłowe ID'});const {rows}=await query('UPDATE pieces SET aktywny=FALSE,data_modyfikacji=NOW(),uzytkownik_modyfikujacy=$2 WHERE id=$1 RETURNING *',[id,req.user.id]);if(!rows[0])return res.status(404).json({error:'Nie znaleziono'});res.json(rows[0]);}catch(e){next(e);}});
+
+async function deletePiece(id){
+ const client=await pool.connect();
+ let committed=false;
+ try{
+  await client.query('BEGIN');
+  const {rowCount}=await client.query('SELECT id FROM pieces WHERE id=$1 FOR UPDATE',[id]);
+  if(!rowCount)return null;
+
+  const {rows}=await client.query('DELETE FROM files WHERE piece_id=$1 RETURNING path',[id]);
+  const paths=rows.map(({path})=>{
+   if(!path||path!==basename(path)||path==='.'||path==='..')throw new Error('Nieprawidłowa ścieżka zapisanego załącznika.');
+   return join(uploadDirectory,path);
+  });
+  await client.query('DELETE FROM piece_history WHERE piece_id=$1',[id]);
+  await client.query('DELETE FROM pieces WHERE id=$1',[id]);
+  await client.query('COMMIT');
+  committed=true;
+  return paths;
+ }finally{
+  try{
+   if(!committed)await client.query('ROLLBACK');
+  }finally{
+   client.release();
+  }
+ }
+}
+
+router.delete('/:id/permanent',requireAdmin,async(req,res,next)=>{
+ try{
+  const {id}=req.params;
+  if(!bigintId.safeParse(id).success)return res.status(400).json({error:'Nieprawidłowe ID'});
+  const paths=await deletePiece(id);
+  if(paths===null)return res.status(404).json({error:'Nie znaleziono'});
+
+  const removed=await Promise.all(paths.map(removePieceFile));
+  if(removed.includes(false))return res.status(500).json({
+   error:'Kawałek został usunięty z bazy, ale nie udało się usunąć wszystkich załączników z dysku.',
+   code:'PIECE_FILE_CLEANUP_FAILED'
+  });
+  res.status(204).end();
+ }catch(e){next(e);}
+});
 router.get('/:id/history',requireAdmin,async(req,res,next)=>{try{const id=idOf(req);if(!id)return res.status(400).json({error:'Nieprawidłowe ID'});const {rows}=await query('SELECT * FROM piece_history WHERE piece_id=$1 ORDER BY changed_at DESC LIMIT 100',[id]);res.json(rows);}catch(e){next(e);}});
 export default router;
