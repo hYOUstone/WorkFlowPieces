@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE TABLE IF NOT EXISTS pieces (
  id BIGSERIAL PRIMARY KEY,
- nazwa VARCHAR(100) NOT NULL,
+ nazwa VARCHAR(254) NOT NULL,
  kawalek TEXT,
  data_modyfikacji TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  uzytkownik_modyfikujacy BIGINT NOT NULL REFERENCES users(id),
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS pieces (
 
 -- Aktualizacja starszej bazy bez zmiany treści i powiązań z plikami.
 ALTER TABLE pieces
- ADD COLUMN IF NOT EXISTS nazwa VARCHAR(100),
+ ADD COLUMN IF NOT EXISTS nazwa VARCHAR(254),
  ALTER COLUMN kawalek DROP NOT NULL,
  DROP COLUMN IF EXISTS typ;
 UPDATE pieces SET nazwa = 'Kawałek #' || id WHERE nazwa IS NULL;
@@ -34,20 +34,25 @@ CREATE TABLE IF NOT EXISTS files (
  mime_type TEXT NOT NULL
 );
 
-ALTER TABLE files ADD COLUMN IF NOT EXISTS rodzaj TEXT GENERATED ALWAYS AS (
- CASE split_part(mime_type, '/', 1) WHEN 'image' THEN 'obraz' WHEN 'video' THEN 'film' END
-) STORED;
+ALTER TABLE files
+ ADD COLUMN IF NOT EXISTS id BIGINT GENERATED ALWAYS AS IDENTITY,
+ ADD COLUMN IF NOT EXISTS rodzaj TEXT GENERATED ALWAYS AS (
+  CASE split_part(mime_type, '/', 1) WHEN 'image' THEN 'obraz' WHEN 'video' THEN 'film' END
+ ) STORED NOT NULL;
 DO $files_primary_key$
 BEGIN
  IF NOT EXISTS (
   SELECT 1 FROM pg_catalog.pg_constraint
-  WHERE conrelid = 'files'::regclass AND conname = 'files_piece_rodzaj_pkey'
+  WHERE conrelid = 'files'::regclass AND conname = 'files_attachment_pkey'
  ) THEN
   ALTER TABLE files DROP CONSTRAINT IF EXISTS files_pkey,
-   ADD CONSTRAINT files_piece_rodzaj_pkey PRIMARY KEY (piece_id, rodzaj);
+   DROP CONSTRAINT IF EXISTS files_piece_rodzaj_pkey,
+   ADD CONSTRAINT files_attachment_pkey PRIMARY KEY (id);
  END IF;
 END;
 $files_primary_key$;
+CREATE INDEX IF NOT EXISTS files_piece_order_idx ON files(piece_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS files_one_film_idx ON files(piece_id) WHERE rodzaj = 'film';
 
 CREATE TABLE IF NOT EXISTS refresh_tokens (
  id BIGSERIAL PRIMARY KEY,

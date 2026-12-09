@@ -2,21 +2,31 @@ import 'angular/angular.js';
 import { createApi } from './api.js';
 import './styles.css';
 
-function AppController(api, $q, $window) {
+function AppController(api, $q, $scope, $window) {
   const vm = this;
   const pageSize = 20;
   const piecePath = (id) => `/pieces/${encodeURIComponent(id)}`;
-  const mediaSlots = [
-    { name: 'obraz', label: 'Obraz', mimes: ['image/jpeg', 'image/png', 'image/apng', 'image/gif', 'image/webp'] },
-    { name: 'film', label: 'Film', mimes: ['video/mp4', 'video/webm'] }
-  ];
+  const inlineGallery = () => $window.document.getElementById('piece-gallery');
+  const galleryLightbox = () => $window.document.getElementById('gallery-lightbox');
+  const imageTypes = ['image/jpeg', 'image/png', 'image/apng', 'image/gif', 'image/webp'];
+  const filmTypes = ['video/mp4', 'video/webm'];
   let appliedFilters;
-  vm.mediaSlots = mediaSlots;
+  vm.imageAccept = imageTypes.join(',');
+  vm.filmAccept = filmTypes.join(',');
+  vm.maxPieceImages = 10;
 
+  function releasePreviewFile(file) {
+    if (!file?.url) return;
+    $window.URL.revokeObjectURL(file.url);
+    delete file.url;
+    delete file.failed;
+  }
+
+  vm.closeLightbox = () => galleryLightbox()?.close();
   vm.closePreview = () => {
-    for (const file of vm.preview?.files ?? []) {
-      if (file.url) $window.URL.revokeObjectURL(file.url);
-    }
+    vm.closeLightbox();
+    releasePreviewFile(vm.preview?.images[vm.preview.index]);
+    releasePreviewFile(vm.preview?.film);
     vm.preview = null;
   };
 
@@ -26,8 +36,8 @@ function AppController(api, $q, $window) {
     vm.filters = { aktywny: '' };
     appliedFilters = {};
     vm.pieces = { data: [], page: 1, limit: pageSize, total: 0 };
+    vm.pieceNamePattern = null;
     vm.pieceDraft = null;
-    vm.history = null;
     vm.users = [];
     vm.userDraft = null;
   }
@@ -54,7 +64,11 @@ function AppController(api, $q, $window) {
     return api.request('GET', '/pieces', { params: { ...filters, page, limit: pageSize } }).then((result) => {
       const lastPage = Math.max(1, Math.ceil(result.total / result.limit));
       if (result.page > lastPage) return loadPieces(lastPage, filters);
+      if (!Number.isInteger(result.maxNameLength) || result.maxNameLength < 1) {
+        throw new Error('API nie zwróciło prawidłowego limitu długości nazwy kawałka.');
+      }
       vm.closePreview();
+      vm.pieceNamePattern = new RegExp(`^.{0,${result.maxNameLength}}$`, 'su');
       vm.pieces = result;
       appliedFilters = filters;
     });
@@ -95,43 +109,39 @@ function AppController(api, $q, $window) {
   vm.filterPieces = () => run(() => {
     const { aktywny } = vm.filters;
     const filters = aktywny ? { aktywny } : {};
-    vm.history = null;
     return loadPieces(1, filters);
   });
 
-  vm.pageTo = (page) => run(() => {
-    vm.history = null;
-    return loadPieces(page);
-  });
+  vm.pageTo = (page) => run(() => loadPieces(page));
 
   function openEditor(piece) {
-    vm.pieceDraft = { ...piece, uploads: {}, removals: {} };
+    vm.pieceDraft = { ...piece, imageUploads: [], removeImages: {}, removeFilm: false };
   }
 
-  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', aktywny: true, pliki: {} });
+  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', aktywny: true, pliki: { obrazy: [], film: null } });
   vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then(openEditor));
-  vm.needsPieceText = (draft) => !mediaSlots.some(({ name }) => (
-    draft.uploads[name] || (draft.pliki[name] && !draft.removals[name])
-  ));
+  vm.imageCount = (draft) => draft.imageUploads.length +
+    draft.pliki.obrazy.filter(({ id }) => !draft.removeImages[id]).length;
+  vm.needsPieceText = (draft) => !vm.imageCount(draft) && !draft.filmUpload && (!draft.pliki.film || draft.removeFilm);
   vm.savePiece = () => run(() => {
-    const { id, nazwa, kawalek, aktywny, uploads, removals } = vm.pieceDraft;
+    const { id, nazwa, kawalek, aktywny, pliki, imageUploads, removeImages, filmUpload, removeFilm } = vm.pieceDraft;
+    const removedIds = pliki.obrazy.filter((image) => removeImages[image.id]).map((image) => image.id);
     const fields = { nazwa, aktywny, kawalek: kawalek ?? '' };
-    for (const { name } of mediaSlots) {
-      if (removals[name]) fields[`usun_${name}`] = true;
-    }
+    if (removeFilm) fields.usun_film = true;
     let data = fields;
-    if (mediaSlots.some(({ name }) => uploads[name])) {
+    if (imageUploads.length || filmUpload) {
       data = new $window.FormData();
       for (const [field, value] of Object.entries(fields)) data.append(field, value);
-      for (const { name } of mediaSlots) {
-        if (uploads[name]) data.append(name, uploads[name]);
-      }
+      for (const id of removedIds) data.append('usun_obrazy', id);
+      for (const image of imageUploads) data.append('obraz', image);
+      if (filmUpload) data.append('film', filmUpload);
+    } else if (removedIds.length) {
+      fields.usun_obrazy = removedIds;
     }
     return api.request(id ? 'PATCH' : 'POST', id ? piecePath(id) : '/pieces', {
       data
     }).then(() => {
       vm.pieceDraft = null;
-      if (vm.history?.id === id) vm.history = null;
       vm.notice = 'Zapisano kawałek.';
       return loadPieces(id ? vm.pieces.page : 1);
     });
@@ -139,29 +149,93 @@ function AppController(api, $q, $window) {
 
   vm.previewPiece = (piece) => run(() => {
     vm.closePreview();
-    const files = mediaSlots.filter(({ name }) => piece.pliki[name])
-      .map((slot) => ({ slot, filename: piece.pliki[slot.name].nazwa }));
-    const preview = { piece, files };
-    vm.preview = preview;
-    // Kolejność zapobiega równoczesnemu odświeżaniu tokenu dla obu plików.
-    return files.reduce((pending, file) => pending.then(() => {
-      if (vm.preview !== preview) return;
-      return api.request('GET', `${piecePath(piece.id)}/file/${file.slot.name}`, { responseType: 'blob' })
-        .then((blob) => {
-          if (!blob?.size || !file.slot.mimes.includes(blob.type)) {
-            throw new Error('API nie zwróciło pliku w oczekiwanym formacie.');
-          }
-          if (vm.preview === preview) file.url = $window.URL.createObjectURL(blob);
-        }).catch((error) => {
-          if (!api.hasSession()) throw error;
-          file.error = error.message;
-        });
-    }), $q.resolve());
+    const { obrazy, film } = piece.pliki;
+    vm.preview = { piece, images: obrazy.map((image) => ({ ...image })), film: film && { ...film }, index: 0 };
+  });
+
+  function activeGallery() {
+    return vm.preview?.lightboxOpen ? $window.document.getElementById('lightbox-gallery') : inlineGallery();
+  }
+
+  function scrollToPhoto(gallery, index, behavior = 'auto') {
+    gallery.scrollTo({ left: index * gallery.clientWidth, behavior });
+  }
+
+  vm.openLightbox = () => {
+    const dialog = galleryLightbox();
+    dialog.showModal();
+    vm.preview.lightboxOpen = true;
+    scrollToPhoto(activeGallery(), vm.preview.index, 'instant');
+  };
+  vm.resumeGallery = () => {
+    const preview = vm.preview;
+    const gallery = inlineGallery();
+    if (!preview?.lightboxOpen || !gallery || galleryLightbox()?.open) return;
+    // Najpierw zsynchronizuj pozycję ukrytej galerii, dopiero potem obsłuż jej przewijanie.
+    scrollToPhoto(gallery, preview.index, 'instant');
+    preview.lightboxOpen = false;
+    (gallery.children[preview.index]?.querySelector('.gallery-enlarge') ?? gallery).focus({ preventScroll: true });
+  };
+  vm.lightboxKey = (event) => {
+    if (!galleryLightbox()?.open) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      vm.closeLightbox();
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    vm.scrollGallery(event.key === 'ArrowLeft' ? -1 : 1);
+  };
+  vm.lightboxBackdrop = (event) => {
+    if (event.target !== event.currentTarget) return;
+    const { top, bottom, left, right } = event.currentTarget.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+      vm.closeLightbox();
+    }
+  };
+  vm.scrollGallery = (step) => {
+    const index = vm.preview.index + step;
+    if (index >= 0 && index < vm.preview.images.length) scrollToPhoto(activeGallery(), index);
+  };
+  vm.updateGallery = (gallery) => {
+    const preview = vm.preview;
+    if (!preview || gallery !== activeGallery() || !gallery.clientWidth) return;
+    const page = Math.round(gallery.scrollLeft / gallery.clientWidth);
+    const index = Math.min(preview.images.length - 1, Math.max(0, page));
+    if (index === preview.index) return;
+    releasePreviewFile(preview.images[preview.index]);
+    preview.index = index;
+  };
+
+  // Pobieraj tylko bieżący obraz, bez równoległego odświeżania sesji.
+  $scope.$watch(() => {
+    const preview = vm.preview;
+    if (vm.busy || !preview) return;
+    return [preview.images[preview.index], preview.film].find((file) => file && !file.url && !file.error);
+  }, (file) => {
+    if (!file) return;
+    const preview = vm.preview;
+    const isFilm = file === preview.film;
+    run(() => api.request('GET', `${piecePath(preview.piece.id)}/file/${encodeURIComponent(file.id)}`, {
+      responseType: 'blob'
+    }).then((blob) => {
+      if (!blob?.size || !(isFilm ? filmTypes : imageTypes).includes(blob.type)) {
+        throw new Error('API nie zwróciło pliku w oczekiwanym formacie.');
+      }
+      if (vm.preview === preview && (isFilm || file === preview.images[preview.index])) {
+        file.url = $window.URL.createObjectURL(blob);
+      }
+    }).catch((error) => {
+      if (!api.hasSession()) throw error;
+      file.error = error.message;
+    }));
   });
   vm.downloadPreview = (file) => {
     const link = $window.document.createElement('a');
     link.href = file.url;
-    link.download = file.filename;
+    link.download = file.nazwa;
     link.click();
   };
 
@@ -173,10 +247,6 @@ function AppController(api, $q, $window) {
       return loadPieces(vm.pieces.page);
     }));
   };
-
-  vm.showHistory = (id) => run(() => api.request('GET', `${piecePath(id)}/history`).then((entries) => {
-    vm.history = { id, entries };
-  }));
 
   vm.newUser = () => { vm.userDraft = { username: '', email: '', role: 'user', password: '' }; };
   vm.editUser = (user) => { vm.userDraft = { ...user, password: '' }; };
@@ -205,13 +275,22 @@ function AppController(api, $q, $window) {
 const angular = window.angular;
 angular.module('workflowpieces', [])
   .factory('api', ['$http', '$q', createApi])
-  .controller('AppController', ['api', '$q', '$window', AppController])
+  .controller('AppController', ['api', '$q', '$scope', '$window', AppController])
   .directive('pieceFile', () => ({
     require: 'ngModel',
     link(scope, element, attrs, model) {
       function selectFile() {
-        const file = element[0].files[0];
-        scope.$evalAsync(() => model.$setViewValue(file));
+        const input = element[0];
+        if (input.multiple) {
+          const files = Array.from(input.files);
+          input.value = '';
+          if (files.length) {
+            scope.$evalAsync(() => model.$setViewValue([...model.$viewValue, ...files]));
+          }
+        } else {
+          const file = input.files[0];
+          scope.$evalAsync(() => model.$setViewValue(file));
+        }
       }
       element.on('change', selectFile);
       scope.$on('$destroy', () => element.off('change', selectFile));

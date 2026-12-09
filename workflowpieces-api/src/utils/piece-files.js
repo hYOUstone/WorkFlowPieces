@@ -13,13 +13,15 @@ const allowedTypes={
  obraz:new Set(['image/jpeg','image/png','image/apng','image/gif','image/webp']),
  film:new Set(['video/mp4','video/webm'])
 };
-export const pieceFileKinds=Object.keys(allowedTypes);
+export const maxPieceImages=10;
+const maxFiles=maxPieceImages+1;
+const maxFields=maxPieceImages+4;
 
 const receive=multer({
  dest:incomingDirectory,
  defParamCharset:'utf8',
- limits:{fileSize:100*1024*1024,files:2,fields:5,parts:8,fieldSize:256*1024,fieldNestingDepth:0}
-}).fields(pieceFileKinds.map(name=>({name,maxCount:1})));
+ limits:{fileSize:100*1024*1024,files:maxFiles,fields:maxFields,parts:maxFiles+maxFields+1,fieldSize:256*1024,fieldNestingDepth:0}
+}).fields([{name:'obraz',maxCount:maxPieceImages},{name:'film',maxCount:1}]);
 
 export function receivePieceFiles(req,res,next){
  receive(req,res,(error)=>{
@@ -27,7 +29,7 @@ export function receivePieceFiles(req,res,next){
   if(error.storageErrors?.length)console.error('Nie udało się posprzątać przerwanego uploadu:',error.storageErrors);
   if(error.code==='LIMIT_FILE_SIZE')return res.status(413).json({error:'Plik może mieć maksymalnie 100 MiB.'});
   if(error instanceof multer.MulterError || ['Multipart: Boundary not found','Malformed part header','Unexpected end of form'].includes(error.message)){
-   return res.status(400).json({error:'Nieprawidłowy formularz. Można przesłać jeden obraz i jeden film.'});
+   return res.status(400).json({error:`Nieprawidłowy formularz. Można przesłać do ${maxPieceImages} obrazów i jeden film.`});
   }
   next(error);
  });

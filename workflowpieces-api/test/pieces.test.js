@@ -10,8 +10,10 @@ import pg from 'pg';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB48dS8gAAAABJRU5ErkJggg==', 'base64');
+const otherPng = Buffer.concat([png, Buffer.from([1])]);
 const mp4Header = Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex');
 const imagePart = ['obraz', png, 'image/png', 'żółć.png'];
+const secondImage = ['obraz', otherPng, 'image/png', 'drugi.png'];
 const videoPart = ['film', mp4Header, 'video/mp4', 'film.mp4'];
 
 test('kawałki w API i PostgreSQL', {
@@ -67,17 +69,39 @@ test('kawałki w API i PostgreSQL', {
 
   function media(fields, ...files) {
     const form = new FormData();
-    for (const [field, value] of Object.entries(fields)) form.set(field, value);
+    for (const [field, value] of Object.entries(fields)) {
+      for (const part of Array.isArray(value) ? value : [value]) form.append(field, part);
+    }
     for (const [field, bytes, mime, filename] of files) {
       form.append(field, new Blob([bytes], { type: mime }), filename);
     }
     return form;
   }
 
+  const { rows: [{ max_length: maxNameLength }] } = await query(`
+    SELECT character_maximum_length AS max_length FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'pieces' AND column_name = 'nazwa'
+  `);
+
+  await t.test('odczytuje aktualny limit nazwy z kolumny', async () => {
+    const narrowerLimit = maxNameLength - 1;
+    await query(`ALTER TABLE pieces ALTER COLUMN nazwa TYPE VARCHAR(${narrowerLimit})`);
+    try {
+      const list = await request('GET', '');
+      assert.equal(list.status, 200);
+      assert.equal(list.data.maxNameLength, narrowerLimit);
+      const rejected = await request('POST', '', { nazwa: 'N'.repeat(maxNameLength), kawalek: 'Treść' });
+      assert.equal(rejected.status, 400);
+      assert.ok(rejected.data.error.fieldErrors.nazwa.length);
+    } finally {
+      await query(`ALTER TABLE pieces ALTER COLUMN nazwa TYPE VARCHAR(${maxNameLength})`);
+    }
+  });
+
   await t.test('waliduje i zachowuje nazwę oraz tekst', async () => {
     const fields = { kawalek: 'SELECT 1', aktywny: false };
-    const nazwa = 'N'.repeat(100);
-    for (const invalid of [undefined, ' \t ', `${nazwa}N`]) {
+    const nazwa = '\u{1F642}'.repeat(maxNameLength);
+    for (const invalid of [undefined, ' \t ', 'N'.repeat(maxNameLength + 1), `${nazwa}N`]) {
       const response = await request('POST', '', { ...fields, nazwa: invalid });
       assert.equal(response.status, 400);
       assert.ok(response.data.error.fieldErrors.nazwa.length);
@@ -86,9 +110,9 @@ test('kawałki w API i PostgreSQL', {
     assert.equal((await request('POST', '', { nazwa })).status, 400);
 
     const created = await request('POST', '', { ...fields, nazwa: ` ${nazwa} ` });
-    assert.equal(created.status, 201);
+    assert.equal(created.status, 201, JSON.stringify(created.data));
     assert.equal(created.data.nazwa, nazwa);
-    assert.deepEqual(created.data.pliki, {});
+    assert.deepEqual(created.data.pliki, { obrazy: [], film: null });
     assert.equal(Object.hasOwn(created.data, 'typ'), false);
     const path = `/${created.data.id}`;
 
@@ -97,21 +121,25 @@ test('kawałki w API i PostgreSQL', {
     assert.ok(invalidEdit.data.error.fieldErrors.nazwa.length);
     assert.equal((await request('PATCH', path, { kawalek: '' })).status, 400);
 
-    const renamed = await request('PATCH', path, { nazwa: ' Nowa nazwa ' });
+    const newName = `N${nazwa.slice(2)}`;
+    const renamed = await request('PATCH', path, { nazwa: ` ${newName} ` });
     assert.equal(renamed.status, 200);
-    assert.equal(renamed.data.nazwa, 'Nowa nazwa');
+    assert.equal(renamed.data.nazwa, newName);
     for (const [field, value] of Object.entries(fields)) assert.equal(renamed.data[field], value);
+    const tooLongEdit = await request('PUT', path, { nazwa: `${newName}N` });
+    assert.equal(tooLongEdit.status, 400);
+    assert.ok(tooLongEdit.data.error.fieldErrors.nazwa.length);
 
     const edited = await request('PUT', path, { kawalek: 'SELECT 2' });
     assert.equal(edited.status, 200);
     const saved = await request('GET', path);
-    assert.equal(saved.data.nazwa, 'Nowa nazwa');
+    assert.equal(saved.data.nazwa, newName);
     assert.equal(saved.data.kawalek, 'SELECT 2');
     const history = await request('GET', `${path}/history`);
     assert.ok(history.data.some((entry) => entry.previous_value.nazwa === nazwa));
   });
 
-  await t.test('schema.sql zachowuje starsze dane i odblokowuje drugi załącznik', async (t) => {
+  await t.test('schema.sql zachowuje stare załączniki, dodaje galerię i nadal ogranicza film do jednego', async (t) => {
     const schema = `pieces_legacy_${randomBytes(8).toString('hex')}`;
     const url = new URL(databaseUrl);
     url.searchParams.set('options', `-csearch_path=${schema}`);
@@ -152,63 +180,80 @@ test('kawałki w API i PostgreSQL', {
       INSERT INTO pieces(nazwa,kawalek,typ,uzytkownik_modyfikujacy) VALUES ('Film','Opis filmu','filmowy',1);
       DROP TABLE files;
       CREATE TABLE files (
-        piece_id BIGINT PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,
+        piece_id BIGINT REFERENCES pieces(id) ON DELETE CASCADE,
         path TEXT NOT NULL UNIQUE,
         nazwa TEXT NOT NULL,
-        mime_type TEXT NOT NULL
+        mime_type TEXT NOT NULL,
+        rodzaj TEXT GENERATED ALWAYS AS (
+          CASE split_part(mime_type, '/', 1) WHEN 'image' THEN 'obraz' WHEN 'video' THEN 'film' END
+        ) STORED,
+        CONSTRAINT files_piece_rodzaj_pkey PRIMARY KEY (piece_id, rodzaj)
       );
       INSERT INTO files(piece_id,path,nazwa,mime_type) VALUES (1,'obraz.png','Obraz.png','image/png');
       INSERT INTO files(piece_id,path,nazwa,mime_type) SELECT id,'film.mp4','Film.mp4','video/mp4' FROM pieces WHERE nazwa='Film';
+      INSERT INTO files(piece_id,path,nazwa,mime_type) SELECT id,'kadr.png','Kadr.png','image/png' FROM pieces WHERE nazwa='Film';
     `);
 
     await client.query(script);
-    await client.query("INSERT INTO files(piece_id,path,nazwa,mime_type) SELECT id,'kadr.png','Kadr.png','image/png' FROM pieces WHERE nazwa='Film'");
+    const ids = await client.query('SELECT id,path FROM files ORDER BY id');
+    await client.query("INSERT INTO files(piece_id,path,nazwa,mime_type) SELECT id,'nowy.png','Nowy.png','image/png' FROM pieces WHERE nazwa='Film'");
     await client.query(script);
+    assert.deepEqual((await client.query('SELECT id,path FROM files ORDER BY id LIMIT 3')).rows, ids.rows);
+    await assert.rejects(client.query(`
+      INSERT INTO files(piece_id,path,nazwa,mime_type)
+      SELECT id,'drugi.mp4','Drugi.mp4','video/mp4' FROM pieces WHERE nazwa='Film'
+    `), { code: '23505' });
     assert.equal((await client.query('SELECT to_regclass($1) AS idx', ['pieces_type_idx'])).rows[0].idx, null);
     assert.equal(Object.hasOwn((await client.query('SELECT * FROM pieces WHERE id=1')).rows[0], 'typ'), false);
     assert.equal((await client.query('SELECT nazwa FROM pieces WHERE id=1')).rows[0].nazwa, 'Własna nazwa');
     const savedFiles = await client.query(`
       SELECT p.nazwa,p.kawalek,f.rodzaj,f.path,f.nazwa AS filename,f.mime_type
-      FROM pieces p JOIN files f ON f.piece_id=p.id ORDER BY p.id,f.rodzaj
+      FROM pieces p JOIN files f ON f.piece_id=p.id ORDER BY p.id,f.rodzaj,f.id
     `);
     assert.deepEqual(savedFiles.rows, [
       { nazwa: 'Własna nazwa', kawalek: 'SELECT 1', rodzaj: 'obraz', path: 'obraz.png', filename: 'Obraz.png', mime_type: 'image/png' },
       { nazwa: 'Film', kawalek: 'Opis filmu', rodzaj: 'film', path: 'film.mp4', filename: 'Film.mp4', mime_type: 'video/mp4' },
       { nazwa: 'Film', kawalek: 'Opis filmu', rodzaj: 'obraz', path: 'kadr.png', filename: 'Kadr.png', mime_type: 'image/png' },
+      { nazwa: 'Film', kawalek: 'Opis filmu', rodzaj: 'obraz', path: 'nowy.png', filename: 'Nowy.png', mime_type: 'image/png' },
     ]);
   });
 
-  await t.test('odrzuca dwa pliki jednego rodzaju i sprząta po błędnym drugim załączniku', async () => {
+  await t.test('odrzuca drugi film i wycofuje cały zapis, jeśli którykolwiek plik jest błędny', async () => {
     const fields = { nazwa: 'Próba', kawalek: 'Opis' };
-    const duplicates = await request('POST', '', media(fields, imagePart, imagePart));
+    const duplicates = await request('POST', '', media(fields, imagePart, videoPart, videoPart));
     assert.equal(duplicates.status, 400);
-    const wrongFilm = await request('POST', '', media(fields, imagePart, ['film', png, 'video/mp4', 'film.mp4']));
+    const wrongFilm = await request('POST', '', media(fields, imagePart, secondImage, ['film', png, 'video/mp4', 'film.mp4']));
     assert.equal(wrongFilm.status, 400);
     assert.match(wrongFilm.data.error, /Wybierz film/);
+    assert.equal((await query('SELECT id FROM pieces WHERE nazwa=$1', [fields.nazwa])).rowCount, 0);
     assert.deepEqual(await readdir(uploads), ['.incoming']);
     assert.deepEqual(await readdir(join(uploads, '.incoming')), []);
   });
 
-  await t.test('zapisuje obraz i film naraz, a następnie edytuje je niezależnie', async () => {
+  await t.test('zapisuje obrazy i film naraz, zachowuje ich kolejność i edytuje je niezależnie', async () => {
     const created = await request('POST', '', media({
-      nazwa: 'Obraz i film', aktywny: false,
-    }, imagePart, videoPart));
+      nazwa: 'Obrazy i film', aktywny: false,
+    }, imagePart, secondImage, videoPart));
     assert.equal(created.status, 201);
     const { id, pliki } = created.data;
     const path = `/${id}`;
     assert.equal(created.data.kawalek, null);
     assert.equal(created.data.aktywny, false);
-    assert.equal(pliki.obraz.nazwa, 'żółć.png');
-    assert.equal(pliki.obraz.mime_type, 'image/png');
+    assert.deepEqual(pliki.obrazy.map((image) => image.nazwa), ['żółć.png', 'drugi.png']);
+    const [first, second] = pliki.obrazy;
+    assert.equal(first.mime_type, 'image/png');
     assert.equal(pliki.film.mime_type, 'video/mp4');
     assert.deepEqual((await request('GET', path)).data.pliki, pliki);
     const list = await request('GET', '?aktywny=false');
     assert.equal(list.status, 200);
     assert.deepEqual(list.data.data.filter((piece) => piece.id === id).map((piece) => piece.pliki), [pliki]);
-    assert.equal((await request('GET', `${path}/file/obraz`, undefined, {})).status, 401);
-    const image = await request('GET', `${path}/file/obraz`);
+    assert.equal((await request('GET', `${path}/file/${second.id}`, undefined, {})).status, 401);
+    const image = await request('GET', `${path}/file/${first.id}`);
     assert.equal(image.mime, 'image/png');
     assert.deepEqual(image.data, png);
+    assert.deepEqual((await request('GET', `${path}/file/${second.id}`)).data, otherPng);
+    assert.deepEqual((await request('GET', `${path}/file/obraz`)).data, png);
+    assert.equal((await request('GET', `/99999/file/${second.id}`)).status, 404);
     const video = await request('GET', `${path}/file/film`);
     assert.equal(video.mime, 'video/mp4');
     assert.deepEqual(video.data, mp4Header);
@@ -217,32 +262,58 @@ test('kawałki w API i PostgreSQL', {
     assert.equal(edited.status, 200);
     assert.equal(edited.data.kawalek, 'Nowy opis');
     assert.deepEqual(edited.data.pliki, pliki);
-    const newImage = ['obraz', png, 'image/png', 'nowy.png'];
-    const conflicting = await request('PATCH', path, media({ usun_obraz: true }, newImage));
-    assert.equal(conflicting.status, 400);
-    const replaced = await request('PATCH', path, media({}, newImage));
-    assert.equal(replaced.status, 200);
-    assert.equal(replaced.data.pliki.obraz.nazwa, 'nowy.png');
-    assert.deepEqual(replaced.data.pliki.film, pliki.film);
-    await assert.rejects(readFile(join(uploads, pliki.obraz.path)), { code: 'ENOENT' });
+    const added = await request('PATCH', path, media({}, ['obraz', png, 'image/png', 'nowy.png']));
+    assert.equal(added.status, 200);
+    const addedImages = added.data.pliki.obrazy;
+    assert.deepEqual(addedImages.slice(0, 2), pliki.obrazy);
+    assert.equal(addedImages[2].nazwa, 'nowy.png');
+    assert.deepEqual(added.data.pliki.film, pliki.film);
     const history = await request('GET', `${path}/history`);
     assert.deepEqual(history.data[0].previous_value.pliki, pliki);
 
-    const filmOnly = await request('PATCH', path, media({ usun_obraz: true, kawalek: '' }, ['film', mp4Header, 'video/mp4', 'nowy.mp4']));
-    assert.equal(filmOnly.status, 200);
-    assert.equal(filmOnly.data.kawalek, null);
-    assert.deepEqual(Object.keys(filmOnly.data.pliki), ['film']);
-    assert.equal(filmOnly.data.pliki.film.nazwa, 'nowy.mp4');
-    assert.equal((await request('GET', `${path}/file/obraz`)).status, 404);
-    assert.equal((await request('PATCH', path, { usun_film: true })).status, 400);
-    assert.deepEqual((await request('GET', path)).data.pliki, filmOnly.data.pliki);
+    assert.equal((await request('PATCH', path, { usun_obrazy: [pliki.film.id] })).status, 400);
+    assert.equal((await request('PATCH', path, media({ usun_film: true }, videoPart))).status, 400);
+    const kept = await request('PATCH', path, media({
+      usun_obrazy: [first.id, addedImages[2].id], kawalek: '',
+    }, ['film', mp4Header, 'video/mp4', 'nowy.mp4']));
+    assert.equal(kept.status, 200);
+    assert.deepEqual(kept.data.pliki.obrazy, [second]);
+    assert.equal(kept.data.pliki.film.nazwa, 'nowy.mp4');
+    assert.equal(kept.data.kawalek, null);
+    await assert.rejects(readFile(join(uploads, first.path)), { code: 'ENOENT' });
+    await assert.rejects(readFile(join(uploads, pliki.film.path)), { code: 'ENOENT' });
+    assert.equal((await request('GET', `${path}/file/${first.id}`)).status, 404);
+    assert.deepEqual((await request('GET', `${path}/file/${second.id}`)).data, otherPng);
 
-    const text = await request('PATCH', path, { usun_film: true, kawalek: 'Treść zamiast filmu' });
+    const imageOnly = await request('PATCH', path, { usun_film: true });
+    assert.deepEqual(imageOnly.data.pliki, { obrazy: [second], film: null });
+    assert.equal((await request('PATCH', path, { usun_obrazy: [second.id] })).status, 400);
+
+    const text = await request('PATCH', path, { usun_obrazy: [second.id], kawalek: 'Treść zamiast plików' });
     assert.equal(text.status, 200);
-    assert.deepEqual(text.data.pliki, {});
-    assert.equal(text.data.kawalek, 'Treść zamiast filmu');
+    assert.deepEqual(text.data.pliki, { obrazy: [], film: null });
+    assert.equal(text.data.kawalek, 'Treść zamiast plików');
     assert.equal((await request('GET', `${path}/file/film`)).status, 404);
     assert.deepEqual(await readdir(uploads), ['.incoming']);
     assert.deepEqual(await readdir(join(uploads, '.incoming')), []);
+  });
+
+  await t.test('pozwala zapisać dziesięć obrazów z filmem i pilnuje limitu po edycji', async () => {
+    const batch = Array.from({ length: 10 }, (_, i) => ['obraz', png, 'image/png', `${i + 1}.png`]);
+    const fields = { nazwa: 'Limit galerii', aktywny: true, kawalek: 'Opis' };
+    assert.equal((await request('POST', '', media(fields, ...batch, secondImage))).status, 400);
+    const created = await request('POST', '', media(fields, ...batch, videoPart));
+    assert.equal(created.status, 201);
+    const { obrazy, film } = created.data.pliki;
+    assert.deepEqual(obrazy.map(({ nazwa }) => nazwa), batch.map((part) => part[3]));
+    assert.equal(film.mime_type, 'video/mp4');
+    const path = `/${created.data.id}`;
+    assert.equal((await request('PATCH', path, media({}, secondImage))).status, 400);
+    assert.deepEqual((await request('GET', path)).data.pliki, created.data.pliki);
+    const updated = await request('PATCH', path, media({ usun_obrazy: obrazy[0].id }, secondImage));
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.data.pliki.obrazy.slice(0, 9), obrazy.slice(1));
+    assert.equal(updated.data.pliki.obrazy[9].nazwa, 'drugi.png');
+    assert.deepEqual(updated.data.pliki.film, film);
   });
 });

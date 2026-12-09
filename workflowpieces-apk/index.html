@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>WorkFlowPieces</title>
   </head>
-  <body ng-controller="AppController as vm">
+  <body ng-controller="AppController as vm" ng-keydown="vm.lightboxKey($event)">
     <header class="topbar" ng-cloak>
       <div class="topbar-inner">
         <strong class="brand">WorkFlowPieces</strong>
@@ -45,34 +45,53 @@
       <section ng-if="vm.profile && vm.view === 'pieces'" aria-labelledby="pieces-title">
         <div class="section-header">
           <h1 id="pieces-title">Kawałki</h1>
-          <button type="button" ng-click="vm.newPiece()" ng-disabled="vm.busy || vm.pieceDraft">Dodaj kawałek</button>
+          <button type="button" ng-click="vm.newPiece()"
+                  ng-disabled="vm.busy || vm.pieceDraft || !vm.pieces.maxNameLength">Dodaj kawałek</button>
         </div>
 
-        <form class="panel" name="pieceForm" ng-if="vm.pieceDraft" ng-submit="vm.savePiece()">
+        <form class="panel" name="pieceForm" ng-if="vm.pieceDraft" ng-submit="pieceForm.$valid && vm.savePiece()">
           <fieldset ng-disabled="vm.busy">
             <legend>{{ vm.pieceDraft.id ? 'Edytuj kawałek #' + vm.pieceDraft.id : 'Nowy kawałek' }}</legend>
             <label for="piece-name">Nazwa</label>
-            <input id="piece-name" ng-model="vm.pieceDraft.nazwa" maxlength="100" required>
+            <input id="piece-name" name="pieceName" ng-model="vm.pieceDraft.nazwa"
+                   ng-pattern="vm.pieceNamePattern" aria-describedby="piece-name-hint" required>
+            <p id="piece-name-hint" class="muted">Maksymalnie {{ vm.pieces.maxNameLength }} znaków.</p>
+            <p class="alert" role="alert" ng-if="pieceForm.pieceName.$error.pattern">
+              Nazwa przekracza limit {{ vm.pieces.maxNameLength }} znaków.
+            </p>
             <label for="piece-text">Treść lub opis</label>
             <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
                       rows="6" spellcheck="false" aria-describedby="piece-content-hint"
                       ng-required="vm.needsPieceText(vm.pieceDraft)"></textarea>
-            <div ng-repeat="slot in vm.mediaSlots track by slot.name">
-              <label ng-attr-for="piece-{{ slot.name }}" ng-bind="slot.label"></label>
-              <input ng-attr-id="piece-{{ slot.name }}" type="file" piece-file ng-model="vm.pieceDraft.uploads[slot.name]"
-                     ng-change="vm.pieceDraft.removals[slot.name] = false" ng-attr-accept="{{ slot.mimes.join(',') }}"
-                     aria-describedby="piece-content-hint">
-              <p class="muted" ng-if="vm.pieceDraft.pliki[slot.name]">
-                Obecny plik: {{ vm.pieceDraft.pliki[slot.name].nazwa }}. Wybierz nowy plik, aby go podmienić.
-              </p>
-              <label class="check" ng-if="vm.pieceDraft.pliki[slot.name] && !vm.pieceDraft.uploads[slot.name]">
-                <input type="checkbox" ng-model="vm.pieceDraft.removals[slot.name]"> Usuń plik: {{ slot.label }}
-              </label>
-            </div>
-            <p id="piece-content-hint" class="muted">Wpisz treść lub dołącz co najmniej jeden plik. Obraz i film można zapisać razem.</p>
+            <label for="piece-obraz">Obrazy</label>
+            <input id="piece-obraz" type="file" multiple piece-file ng-model="vm.pieceDraft.imageUploads"
+                   ng-attr-accept="{{ vm.imageAccept }}" aria-describedby="piece-image-hint">
+            <p id="piece-image-hint" class="muted">Obrazy po zapisie: {{ vm.imageCount(vm.pieceDraft) }} / {{ vm.maxPieceImages }}</p>
+            <p class="alert" role="alert" ng-if="vm.imageCount(vm.pieceDraft) > vm.maxPieceImages">
+              Usuń niektóre obrazy, aby zmieścić się w limicie.
+            </p>
+            <ul ng-if="vm.pieceDraft.pliki.obrazy.length || vm.pieceDraft.imageUploads.length" class="attachment-list">
+              <li ng-repeat="image in vm.pieceDraft.pliki.obrazy track by image.id">
+                <label><input type="checkbox" ng-model="vm.pieceDraft.removeImages[image.id]"> Usuń zapisany obraz: {{ image.nazwa }}</label>
+              </li>
+              <li ng-repeat="image in vm.pieceDraft.imageUploads track by $index">
+                <span ng-bind="image.name"></span>
+                <button type="button" class="secondary" ng-click="vm.pieceDraft.imageUploads.splice($index, 1)"
+                        ng-attr-aria-label="Usuń z wyboru: {{ image.name }}">Usuń z wyboru</button>
+              </li>
+            </ul>
+            <label for="piece-film">Film</label>
+            <input id="piece-film" type="file" piece-file ng-model="vm.pieceDraft.filmUpload"
+                   ng-change="vm.pieceDraft.removeFilm = false" ng-attr-accept="{{ vm.filmAccept }}"
+                   aria-describedby="piece-content-hint">
+            <p class="muted" ng-if="vm.pieceDraft.pliki.film">Obecny film: {{ vm.pieceDraft.pliki.film.nazwa }}</p>
+            <label class="check" ng-if="vm.pieceDraft.pliki.film && !vm.pieceDraft.filmUpload">
+              <input type="checkbox" ng-model="vm.pieceDraft.removeFilm"> Usuń film
+            </label>
+            <p id="piece-content-hint" class="muted">Wpisz treść lub dołącz co najmniej jeden plik. Obrazy i film można zapisać razem.</p>
             <label class="check"><input type="checkbox" ng-model="vm.pieceDraft.aktywny"> Aktywny</label>
             <div class="actions">
-              <button type="submit" ng-disabled="pieceForm.$invalid">Zapisz kawałek</button>
+              <button type="submit" ng-disabled="pieceForm.$invalid || vm.imageCount(vm.pieceDraft) > vm.maxPieceImages">Zapisz kawałek</button>
               <button type="button" class="secondary" ng-click="vm.pieceDraft = null">Anuluj</button>
             </div>
           </fieldset>
@@ -95,32 +114,57 @@
             <h2 ng-bind="vm.preview.piece.nazwa"></h2>
             <button type="button" class="secondary" ng-click="vm.closePreview()">Zamknij podgląd</button>
           </div>
-          <div ng-repeat="file in vm.preview.files track by file.slot.name">
-            <h3 ng-bind="file.slot.label"></h3>
-            <p class="muted" ng-if="!file.url && !file.error">Pobieranie pliku…</p>
-            <p class="alert" role="alert" ng-if="file.error" ng-bind="file.error"></p>
-            <p class="alert" role="alert" ng-if="file.failed">Nie można otworzyć podglądu. Możesz pobrać plik.</p>
-            <img class="media-preview" ng-if="file.url && !file.failed && file.slot.name === 'obraz'"
-                 ng-src="{{ file.url }}" alt="{{ vm.preview.piece.nazwa }}" ng-on-error="file.failed = true">
-            <video class="media-preview" ng-if="file.url && !file.failed && file.slot.name === 'film'"
-                   ng-src="{{ file.url }}" ng-on-error="file.failed = true"
+          <section ng-if="vm.preview.piece.kawalek" aria-labelledby="piece-preview-text">
+            <h3 id="piece-preview-text">Treść lub opis</h3>
+            <pre ng-bind="vm.preview.piece.kawalek"></pre>
+          </section>
+          <p class="muted" ng-if="!vm.preview.piece.kawalek && !vm.preview.images.length && !vm.preview.film">
+            Brak treści i załączników.
+          </p>
+          <div ng-if="vm.preview.images.length">
+            <h3 id="piece-gallery-title">Galeria obrazów</h3>
+            <div class="gallery-controls" ng-if="vm.preview.images.length > 1">
+              <button type="button" class="secondary" ng-click="vm.scrollGallery(-1)"
+                      ng-disabled="vm.preview.index === 0" aria-controls="piece-gallery">Poprzedni obraz</button>
+              <span role="status">{{ vm.preview.index + 1 }} / {{ vm.preview.images.length }}</span>
+              <button type="button" class="secondary" ng-click="vm.scrollGallery(1)"
+                      ng-disabled="vm.preview.index === vm.preview.images.length - 1" aria-controls="piece-gallery">Następny obraz</button>
+            </div>
+            <div id="piece-gallery" class="image-gallery" role="region" aria-labelledby="piece-gallery-title"
+                 tabindex="0" ng-on-scroll="vm.updateGallery($event.target)">
+              <div class="image-slide" ng-repeat="image in vm.preview.images track by image.id">
+                <button type="button" class="gallery-enlarge" ng-if="image.url && !image.failed"
+                        ng-click="vm.openLightbox()" aria-haspopup="dialog" aria-controls="gallery-lightbox"
+                        ng-attr-aria-label="Powiększ: {{ image.nazwa }}">
+                  <img ng-src="{{ image.url }}" alt="{{ image.nazwa }}" draggable="false" ng-on-error="image.failed = true">
+                  <span class="gallery-enlarge-hint" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" focusable="false">
+                      <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
+                    </svg>
+                    Powiększ
+                  </span>
+                </button>
+                <p class="muted" ng-if="!image.url && !image.error && $index === vm.preview.index">Pobieranie obrazu…</p>
+                <p class="alert" role="alert" ng-if="image.error" ng-bind="image.error"></p>
+                <p class="alert" role="alert" ng-if="image.failed">Nie można otworzyć podglądu. Możesz pobrać obraz.</p>
+              </div>
+            </div>
+            <p class="muted" ng-bind="vm.preview.images[vm.preview.index].nazwa"></p>
+            <button type="button" class="secondary" ng-disabled="!vm.preview.images[vm.preview.index].url"
+                    ng-click="vm.downloadPreview(vm.preview.images[vm.preview.index])">Pobierz obraz</button>
+          </div>
+          <div ng-if="vm.preview.film">
+            <h3>Film</h3>
+            <p class="muted" ng-if="!vm.preview.film.url && !vm.preview.film.error">Pobieranie filmu…</p>
+            <p class="alert" role="alert" ng-if="vm.preview.film.error" ng-bind="vm.preview.film.error"></p>
+            <p class="alert" role="alert" ng-if="vm.preview.film.failed">Nie można otworzyć podglądu. Możesz pobrać film.</p>
+            <video class="media-preview" ng-if="vm.preview.film.url && !vm.preview.film.failed"
+                   ng-src="{{ vm.preview.film.url }}" ng-on-error="vm.preview.film.failed = true"
                    controls aria-label="{{ vm.preview.piece.nazwa }}"></video>
-            <button type="button" class="secondary" ng-if="file.url" ng-click="vm.downloadPreview(file)">
-              Pobierz: {{ file.filename }}
+            <button type="button" class="secondary" ng-if="vm.preview.film.url" ng-click="vm.downloadPreview(vm.preview.film)">
+              Pobierz: {{ vm.preview.film.nazwa }}
             </button>
           </div>
-        </div>
-
-        <div class="panel" ng-if="vm.history">
-          <div class="section-header">
-            <h2>Historia kawałka #{{ vm.history.id }}</h2>
-            <button type="button" class="secondary" ng-click="vm.history = null">Zamknij historię</button>
-          </div>
-          <p ng-if="!vm.history.entries.length">Brak wpisów w historii.</p>
-          <details ng-repeat="entry in vm.history.entries track by entry.id">
-            <summary>{{ entry.changed_at | date:'yyyy-MM-dd HH:mm' }} · {{ entry.action }} · użytkownik #{{ entry.changed_by }}</summary>
-            <pre ng-bind="entry.previous_value | json"></pre>
-          </details>
         </div>
 
         <div class="panel">
@@ -140,15 +184,30 @@
                   <td>{{ piece.nazwa }}</td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
                   <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>
-                  <td class="actions">
-                    <button type="button" class="secondary" ng-if="piece.pliki.obraz || piece.pliki.film"
-                            ng-click="vm.previewPiece(piece)" ng-disabled="vm.busy">Podgląd</button>
-                    <button type="button" class="secondary" ng-click="vm.editPiece(piece.id)"
-                            ng-disabled="vm.busy || vm.pieceDraft">Edytuj</button>
-                    <button type="button" class="secondary" ng-if="piece.aktywny"
-                            ng-click="vm.deactivate(piece.id)" ng-disabled="vm.busy">Dezaktywuj</button>
-                    <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
-                            ng-click="vm.showHistory(piece.id)" ng-disabled="vm.busy">Historia</button>
+                  <td>
+                    <div class="piece-actions">
+                      <button type="button" class="secondary" aria-label="Podgląd" title="Podgląd"
+                              ng-click="vm.previewPiece(piece)" ng-disabled="vm.busy">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+                          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+                          <circle cx="12" cy="12" r="2.5"/>
+                        </svg>
+                      </button>
+                      <button type="button" class="secondary" aria-label="Edytuj" title="Edytuj"
+                              ng-click="vm.editPiece(piece.id)" ng-disabled="vm.busy || vm.pieceDraft">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linejoin="round" aria-hidden="true" focusable="false">
+                          <path d="m4 20 1-5L16 4l4 4L9 19l-5 1ZM14 6l4 4"/>
+                        </svg>
+                      </button>
+                      <button type="button" class="piece-deactivate" aria-label="Dezaktywuj" title="Dezaktywuj"
+                              ng-if="piece.aktywny" ng-click="vm.deactivate(piece.id)" ng-disabled="vm.busy">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+                          <circle cx="12" cy="12" r="8.5"/>
+                          <path d="M6 6l12 12"/>
+                        </svg>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -222,6 +281,59 @@
         </div>
       </section>
     </main>
+    <dialog id="gallery-lightbox" class="gallery-lightbox" ng-if="vm.preview.images.length"
+            aria-labelledby="gallery-lightbox-title" ng-on-close="vm.resumeGallery()"
+            ng-click="vm.lightboxBackdrop($event)">
+      <header class="lightbox-header">
+        <div class="lightbox-title">
+          <h2 id="gallery-lightbox-title">Galeria zdjęć</h2>
+          <p ng-bind="vm.preview.piece.nazwa"></p>
+        </div>
+        <span class="lightbox-count" role="status">{{ vm.preview.index + 1 }} / {{ vm.preview.images.length }}</span>
+        <button type="button" class="lightbox-button lightbox-icon" aria-label="Zamknij galerię"
+                autofocus ng-click="vm.closeLightbox()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+            <path d="m6 6 12 12M6 18 18 6"/>
+          </svg>
+        </button>
+      </header>
+      <div class="lightbox-stage">
+        <div id="lightbox-gallery" class="image-gallery" role="region" aria-label="Zdjęcia w powiększeniu"
+             tabindex="0" ng-on-scroll="vm.updateGallery($event.target)">
+          <div class="image-slide" ng-repeat="image in vm.preview.images track by image.id">
+            <img ng-if="image.url && !image.failed" ng-src="{{ image.url }}"
+                 alt="{{ image.nazwa }}" draggable="false" ng-on-error="image.failed = true">
+            <p ng-if="!image.url && !image.error && $index === vm.preview.index">Pobieranie obrazu…</p>
+            <p class="alert" role="alert" ng-if="image.error" ng-bind="image.error"></p>
+            <p class="alert" role="alert" ng-if="image.failed">Nie można otworzyć podglądu. Możesz pobrać obraz.</p>
+          </div>
+        </div>
+        <div class="lightbox-arrows" ng-if="vm.preview.images.length > 1">
+          <button type="button" class="lightbox-button lightbox-icon" aria-label="Poprzednie zdjęcie"
+                  aria-controls="lightbox-gallery" ng-attr-aria-disabled="{{ vm.preview.index === 0 }}"
+                  ng-click="vm.scrollGallery(-1)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+              <path d="m15 6-6 6 6 6"/>
+            </svg>
+          </button>
+          <button type="button" class="lightbox-button lightbox-icon" aria-label="Następne zdjęcie"
+                  aria-controls="lightbox-gallery" ng-attr-aria-disabled="{{ vm.preview.index === vm.preview.images.length - 1 }}"
+                  ng-click="vm.scrollGallery(1)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+              <path d="m9 6 6 6-6 6"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <footer class="lightbox-footer">
+        <div class="lightbox-caption">
+          <p ng-bind="vm.preview.images[vm.preview.index].nazwa"></p>
+          <small ng-if="vm.preview.images.length > 1">Przewijaj lub użyj strzałek</small>
+        </div>
+        <button type="button" class="lightbox-button" ng-disabled="!vm.preview.images[vm.preview.index].url"
+                ng-click="vm.downloadPreview(vm.preview.images[vm.preview.index])">Pobierz</button>
+      </footer>
+    </dialog>
     <noscript>Do uruchomienia aplikacji potrzebny jest JavaScript.</noscript>
     <script type="module" src="/src/main.js"></script>
   </body>

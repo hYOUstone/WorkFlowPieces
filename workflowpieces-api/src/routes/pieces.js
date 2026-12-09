@@ -3,15 +3,33 @@ import {Router} from 'express';
 import {z} from 'zod';
 import {pool,query} from '../db.js';
 import {requireAuth,requireAdmin} from '../middleware/auth.js';
-import {pieceFileKinds,receivePieceFiles,removePieceFile,storePieceFile,uploadDirectory} from '../utils/piece-files.js';
+import {maxPieceImages,receivePieceFiles,removePieceFile,storePieceFile,uploadDirectory} from '../utils/piece-files.js';
 const router=Router();router.use(requireAuth);
-const schema=z.object({nazwa:z.string().trim().min(1).max(100),kawalek:z.string().max(100000).nullable().optional(),aktywny:z.boolean().optional()}).strict();
-const editSchema=schema.partial().extend({usun_obraz:z.boolean().optional(),usun_film:z.boolean().optional()});
+const schema=z.object({nazwa:z.string().trim().min(1),kawalek:z.string().max(100000).nullable().optional(),aktywny:z.boolean().optional()}).strict();
+const fileId=z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value=>value.length<19||value<='9223372036854775807');
+const editSchema=schema.partial().extend({usun_obrazy:z.array(fileId).max(maxPieceImages).optional(),usun_film:z.boolean().optional()});
 const idOf=req=>{const p=z.coerce.number().int().positive().safeParse(req.params.id);return p.success?p.data:null;};
+const fileMetadataSql="jsonb_build_object('id',f.id::text,'path',f.path,'nazwa',f.nazwa,'mime_type',f.mime_type)";
 const pieceFilesSql=pieceId=>`(
- SELECT COALESCE(jsonb_object_agg(f.rodzaj,to_jsonb(f)-'piece_id'-'rodzaj'),'{}'::jsonb)
+ SELECT jsonb_build_object(
+  'obrazy', COALESCE(jsonb_agg(${fileMetadataSql} ORDER BY f.id) FILTER (WHERE f.rodzaj='obraz'),'[]'::jsonb),
+  'film', (jsonb_agg(${fileMetadataSql}) FILTER (WHERE f.rodzaj='film'))->0
+ )
  FROM files f WHERE f.piece_id=${pieceId}
 )`;
+
+async function getMaxNameLength(){
+ const {rows:[column]}=await query(`
+  SELECT c.character_maximum_length AS max_length
+  FROM information_schema.columns c
+  JOIN pg_catalog.pg_namespace n ON n.nspname=c.table_schema
+  JOIN pg_catalog.pg_class t ON t.relnamespace=n.oid AND t.relname=c.table_name
+  WHERE t.oid='pieces'::regclass AND c.column_name='nazwa'
+ `);
+ if(!Number.isInteger(column?.max_length)||column.max_length<1)throw new Error('Nie można ustalić limitu długości nazwy kawałka.');
+ return column.max_length;
+}
+
 router.get('/',async(req,res,next)=>{try{
  const page=Math.max(1,Math.min(100000,Number.parseInt(req.query.page)||1));const limit=Math.max(1,Math.min(100,Number.parseInt(req.query.limit)||20));
  const args=[];const filters=[];
@@ -19,7 +37,7 @@ router.get('/',async(req,res,next)=>{try{
  const where=filters.length?'WHERE '+filters.join(' AND '):'';
  const count=await query(`SELECT COUNT(*)::int AS total FROM pieces p ${where}`,args);
  const result=await query(`SELECT p.*,${pieceFilesSql('p.id')} AS pliki,u.username AS modyfikujacy_login FROM pieces p JOIN users u ON u.id=p.uzytkownik_modyfikujacy ${where} ORDER BY p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,[...args,limit,(page-1)*limit]);
- res.json({data:result.rows,page,limit,total:count.rows[0].total});
+ res.json({data:result.rows,page,limit,total:count.rows[0].total,maxNameLength:await getMaxNameLength()});
  }catch(e){next(e);}});
 router.get('/:id',async(req,res,next)=>{try{
  const id=idOf(req);if(!id)return res.status(400).json({error:'Nieprawidłowe ID'});
@@ -34,16 +52,23 @@ async function savePiece(req,uploads){
  const multipart=req.is('multipart/form-data');
  const fields=multipart?{...req.body}:req.body;
  if(multipart){
-  for(const field of ['aktywny','usun_obraz','usun_film']){
+  for(const field of ['aktywny','usun_film']){
    if(fields[field]==='true'||fields[field]==='false')fields[field]=fields[field]==='true';
   }
+  if(typeof fields.usun_obrazy==='string')fields.usun_obrazy=[fields.usun_obrazy];
  }
  const parsed=(editing?editSchema:schema).safeParse(fields);
  if(!parsed.success)return {status:400,error:parsed.error.flatten()};
- if(editing&&!uploads.length&&!Object.keys(parsed.data).length)return {status:400,error:'Nie podano zmian.'};
- if(uploads.some(({fieldname})=>parsed.data[`usun_${fieldname}`])){
-  return {status:400,error:'Nie można jednocześnie podmienić i usunąć tego samego pliku.'};
+ if(parsed.data.nazwa!==undefined){
+  const maxNameLength=await getMaxNameLength();
+  if([...parsed.data.nazwa].length>maxNameLength){
+   return {status:400,error:{formErrors:[],fieldErrors:{nazwa:[`Nazwa może mieć maksymalnie ${maxNameLength} znaków.`]}}};
+  }
  }
+ if(editing&&!uploads.length&&!Object.keys(parsed.data).length)return {status:400,error:'Nie podano zmian.'};
+ const replacesFilm=uploads.some(upload=>upload.fieldname==='film');
+ const newImageCount=uploads.length-Number(replacesFilm);
+ if(replacesFilm&&parsed.data.usun_film)return {status:400,error:'Nie można jednocześnie podmienić i usunąć filmu.'};
 
  const client=await pool.connect();
  let committed=false;
@@ -51,11 +76,27 @@ async function savePiece(req,uploads){
   await client.query('BEGIN');
   const previous=editing?(await client.query('SELECT * FROM pieces WHERE id=$1 FOR UPDATE',[id])).rows[0]:null;
   if(editing&&!previous)return {status:404,error:'Nie znaleziono'};
-  const oldFiles=editing?(await client.query(`SELECT ${pieceFilesSql('$1')} AS pliki`,[id])).rows[0].pliki:{};
+  const oldFiles=editing?(await client.query(`SELECT ${pieceFilesSql('$1')} AS pliki`,[id])).rows[0].pliki:{obrazy:[],film:null};
   const {nazwa,kawalek,aktywny=true}={...previous,...parsed.data};
-  const pliki={...oldFiles};
-  for(const rodzaj of pieceFileKinds){
-   if(parsed.data[`usun_${rodzaj}`])delete pliki[rodzaj];
+  const removeImages=new Set(parsed.data.usun_obrazy);
+  const obsolete=oldFiles.obrazy.filter(plik=>removeImages.has(plik.id));
+  if(obsolete.length!==removeImages.size)return {status:400,error:'Co najmniej jeden obraz do usunięcia nie należy do tego kawałka.'};
+  const pliki={
+   obrazy:oldFiles.obrazy.filter(plik=>!removeImages.has(plik.id)),
+   film:replacesFilm||parsed.data.usun_film?null:oldFiles.film
+  };
+  if(oldFiles.film&&!pliki.film)obsolete.push(oldFiles.film);
+  if(pliki.obrazy.length+newImageCount>maxPieceImages){
+   return {status:400,error:`Jeden kawałek może mieć maksymalnie ${maxPieceImages} obrazów.`};
+  }
+  if(!kawalek&&!pliki.obrazy.length&&!pliki.film&&!uploads.length)return {status:400,error:'Wpisz treść lub dołącz co najmniej jeden plik.'};
+
+  const values=[nazwa,kawalek||null,aktywny,req.user.id];
+  const {rows:[piece]}=editing
+   ? await client.query('UPDATE pieces SET nazwa=$1,kawalek=$2,aktywny=$3,uzytkownik_modyfikujacy=$4,data_modyfikacji=NOW() WHERE id=$5 RETURNING *',[...values,id])
+   : await client.query('INSERT INTO pieces(nazwa,kawalek,aktywny,uzytkownik_modyfikujacy) VALUES($1,$2,$3,$4) RETURNING *',values);
+  if(obsolete.length){
+   await client.query('DELETE FROM files WHERE piece_id=$1 AND id=ANY($2::bigint[])',[piece.id,obsolete.map(plik=>plik.id)]);
   }
   for(const upload of uploads){
    const plik=await storePieceFile(upload);
@@ -63,32 +104,20 @@ async function savePiece(req,uploads){
     const error=upload.fieldname==='obraz'?'Wybierz obraz w formacie JPG, PNG, GIF lub WebP.':'Wybierz film w formacie MP4 lub WebM.';
     return {status:400,error};
    }
-   pliki[upload.fieldname]=plik;
-  }
-  if(!kawalek&&!Object.keys(pliki).length)return {status:400,error:'Wpisz treść lub dołącz co najmniej jeden plik.'};
-
-  const values=[nazwa,kawalek||null,aktywny,req.user.id];
-  const {rows:[piece]}=editing
-   ? await client.query('UPDATE pieces SET nazwa=$1,kawalek=$2,aktywny=$3,uzytkownik_modyfikujacy=$4,data_modyfikacji=NOW() WHERE id=$5 RETURNING *',[...values,id])
-   : await client.query('INSERT INTO pieces(nazwa,kawalek,aktywny,uzytkownik_modyfikujacy) VALUES($1,$2,$3,$4) RETURNING *',values);
-  for(const {fieldname} of uploads){
-   const plik=pliki[fieldname];
-   await client.query(`INSERT INTO files(piece_id,path,nazwa,mime_type) VALUES($1,$2,$3,$4)
-    ON CONFLICT(piece_id,rodzaj) DO UPDATE SET path=EXCLUDED.path,nazwa=EXCLUDED.nazwa,mime_type=EXCLUDED.mime_type`,[piece.id,plik.path,plik.nazwa,plik.mime_type]);
-  }
-  const removedKinds=pieceFileKinds.filter(rodzaj=>oldFiles[rodzaj]&&!pliki[rodzaj]);
-  if(removedKinds.length){
-   await client.query('DELETE FROM files WHERE piece_id=$1 AND rodzaj=ANY($2)',[id,removedKinds]);
+   const {rows:[{id:attachmentId}]}=await client.query(
+    'INSERT INTO files(piece_id,path,nazwa,mime_type) VALUES($1,$2,$3,$4) RETURNING id::text',
+    [piece.id,plik.path,plik.nazwa,plik.mime_type]
+   );
+   const saved={...plik,id:attachmentId};
+   if(upload.fieldname==='obraz')pliki.obrazy.push(saved);
+   else pliki.film=saved;
   }
   if(editing){
    await client.query('INSERT INTO piece_history(piece_id,changed_by,action,previous_value) VALUES($1,$2,$3,$4)',[id,req.user.id,'UPDATE',JSON.stringify({...previous,pliki:oldFiles})]);
   }
   await client.query('COMMIT');
   committed=true;
-  const obsoletePaths=Object.entries(oldFiles)
-   .filter(([rodzaj,plik])=>plik.path!==pliki[rodzaj]?.path)
-   .map(([,plik])=>plik.path);
-  return {status:editing?200:201,piece:{...piece,pliki},obsoletePaths};
+  return {status:editing?200:201,piece:{...piece,pliki},obsolete};
  }finally{
   try{
    if(!committed)await client.query('ROLLBACK');
@@ -108,18 +137,19 @@ async function save(req,res,next){
    if(!result?.piece)await Promise.all(uploads.map(upload=>removePieceFile(upload.path)));
   }
   if(result.error)return res.status(result.status).json({error:result.error});
-  await Promise.all(result.obsoletePaths.map(path=>removePieceFile(join(uploadDirectory,path))));
+  await Promise.all(result.obsolete.map(plik=>removePieceFile(join(uploadDirectory,plik.path))));
   res.status(result.status).json(result.piece);
  }catch(e){next(e);}
 }
 
 router.post('/',receivePieceFiles,save);
 router.patch('/:id',receivePieceFiles,save);router.put('/:id',receivePieceFiles,save);
-router.get('/:id/file/:rodzaj',async(req,res,next)=>{try{
+router.get('/:id/file/:plikId',async(req,res,next)=>{try{
  const id=idOf(req);if(!id)return res.status(400).json({error:'Nieprawidłowe ID'});
- const {rodzaj}=req.params;
- if(!pieceFileKinds.includes(rodzaj))return res.status(400).json({error:'Wybierz obraz lub film.'});
- const {rows:[plik]}=await query('SELECT path,nazwa,mime_type FROM files WHERE piece_id=$1 AND rodzaj=$2',[id,rodzaj]);
+ const {plikId}=req.params;
+ const byKind=plikId==='obraz'||plikId==='film';
+ if(!byKind&&!fileId.safeParse(plikId).success)return res.status(400).json({error:'Nieprawidłowy identyfikator pliku.'});
+ const {rows:[plik]}=await query(`SELECT path,nazwa,mime_type FROM files WHERE piece_id=$1 AND ${byKind?'rodzaj':'id'}=$2 ORDER BY id LIMIT 1`,[id,plikId]);
  if(!plik)return res.status(404).json({error:'Kawałek nie ma pliku.'});
  res.attachment(plik.nazwa).type(plik.mime_type).set('Cache-Control','private, no-store');
  res.sendFile(plik.path,{root:uploadDirectory,cacheControl:false},(error)=>{

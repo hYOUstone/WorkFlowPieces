@@ -20,7 +20,7 @@ Testy integracyjne (`npm test`) wymagają adresu osobnej bazy w `TEST_DATABASE_U
 
 W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Przed uruchomieniem nowego API wykonaj cały [schema.sql](./sql/schema.sql) jako skrypt (`Alt+X`). Nie trzeba uruchamiać dodatkowej migracji ani usuwać wolumenu. Skrypt można wykonać ponownie.
 
-Aktualizacja pozwala zapisać osobno obraz i film w tabeli `files` dla tego samego kawałka. Przypisuje istniejące pliki na podstawie ich `mime_type`, bez zmiany nazw ani ścieżek. W starszych bazach uzupełnia też brakujące nazwy (`Kawałek #ID`) i usuwa kolumnę `pieces.typ`.
+Aktualizacja nadaje identyfikatory plikom w tabeli `files`, aby jeden kawałek mógł mieć kilka obrazów i jeden film. Zachowuje dotychczasowe nazwy, ścieżki i powiązania. W starszych bazach uzupełnia też brakujące nazwy kawałków (`Kawałek #ID`) i usuwa kolumnę `pieces.typ`.
 
 ## Pierwszy administrator z SQL
 
@@ -50,7 +50,7 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 | GET | /api/auth/me | Profil | Bearer JWT |
 | GET | /api/pieces?page=1&limit=20&aktywny=true | Lista | Bearer JWT |
 | GET | /api/pieces/:id | Szczegóły | Bearer JWT |
-| GET | /api/pieces/:id/file/:rodzaj | Pobranie załącznika (`obraz` lub `film`) | Bearer JWT |
+| GET | /api/pieces/:id/file/:plikId | Pobranie konkretnego załącznika | Bearer JWT |
 | POST | /api/pieces | Utworzenie | Bearer JWT |
 | PATCH/PUT | /api/pieces/:id | Aktualizacja | Bearer JWT |
 | DELETE | /api/pieces/:id | Dezaktywacja (soft delete) | Bearer JWT |
@@ -59,21 +59,21 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 
 ### Przykładowe żądania
 
-Przy tworzeniu kawałka `nazwa` jest wymagana (od 1 do 100 znaków po usunięciu skrajnych spacji). `PATCH` lub `PUT` może zmienić samą nazwę; pominięcie pola zachowuje dotychczasową wartość.
+Przy tworzeniu kawałka `nazwa` jest wymagana. Po usunięciu skrajnych białych znaków jej długość jest liczona w znakach Unicode i nie może przekraczać limitu kolumny `pieces.nazwa`. `GET /api/pieces` zwraca ten limit jako liczbę `maxNameLength` (254 w nowych bazach według [schema.sql](./sql/schema.sql)). `PATCH` lub `PUT` może zmienić samą nazwę; pominięcie pola zachowuje dotychczasową wartość.
 
 ```bash
 curl -X POST http://localhost:3000/api/users -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"username":"tester","email":"tester@example.com","password":"SilneHaslo123!","role":"user"}'
 curl -X POST http://localhost:3000/api/auth/login -H 'Content-Type: application/json' -d '{"email":"tester@example.com","password":"SilneHaslo123!"}'
 curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","aktywny":true}'
-curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowe załączniki' -F 'kawalek=Opis' -F 'obraz=@obraz.png' -F 'film=@film.mp4'
+curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowa galeria' -F 'kawalek=Opis' -F 'obraz=@pierwszy.png' -F 'obraz=@drugi.png' -F 'film=@film.mp4'
 curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Log diagnostyczny"}'
 ```
 
 ### Pliki kawałków
 
-- W jednym żądaniu `multipart/form-data` można przesłać jeden plik w polu `obraz` i jeden w polu `film`. Kawałek musi zawierać tekst `kawalek` lub przynajmniej jeden załącznik. Opis załączników można wyczyścić przez `""` lub `null` w JSON. API sprawdza format na podstawie zawartości. Obrazy: JPG, PNG, GIF, WebP; filmy: MP4, WebM. Limit: 100 MiB na plik.
-- Lista, szczegóły i odpowiedź zapisu zawierają obiekt `pliki` z zapisanymi pozycjami `obraz` i/lub `film` (albo `{}`, jeśli nie ma załączników). Każda pozycja zawiera `path`, `nazwa` i `mime_type`.
-- Pominięcie załącznika w edycji zachowuje go. Aby go usunąć, ustaw `usun_obraz` lub `usun_film` na `true` w `PATCH` lub `PUT`. Podmiana albo usunięcie jednego załącznika nie zmienia drugiego. Nieużywane pliki są usuwane z dysku; historia zachowuje ich metadane. Dezaktywacja zachowuje treść i załączniki.
+- W `multipart/form-data` powtórz pole `obraz` dla każdego nowego obrazu. Do kawałka można dołączyć łącznie do 10 obrazów i jeden `film`. Kawałek musi zawierać tekst `kawalek` lub przynajmniej jeden załącznik. Opis załączników można wyczyścić przez `""` lub `null` w JSON. API sprawdza format na podstawie zawartości. Obrazy: JPG, PNG, GIF, WebP; filmy: MP4, WebM. Limit: 100 MiB na plik.
+- Lista, szczegóły i odpowiedź zapisu zwracają `pliki.obrazy` w kolejności dodania i `pliki.film` (obiekt lub `null`). Metadane pliku zawierają `id` jako ciąg znaków oraz `path`, `nazwa` i `mime_type`. Dotychczasowe adresy `/file/obraz` i `/file/film` nadal zwracają pierwszy obraz lub film.
+- Nowe obrazy są dopisywane, a nowy film zastępuje poprzedni. Aby usunąć wybrane obrazy, wyślij tablicę ich identyfikatorów w `usun_obrazy` w JSON albo powtórz pole `usun_obrazy` dla każdego identyfikatora w `multipart/form-data`. Film usuwa `usun_film: true`. Nieużywane pliki są usuwane z dysku; historia zachowuje ich metadane. Dezaktywacja zachowuje treść i załączniki.
 - `files.path` przechowuje ścieżkę względną względem [uploads/](./uploads/) (można ustawić inny katalog przez `UPLOAD_DIR`). Pliki nie są publiczne, odczyt wymaga zalogowania. Do kopii zapasowej bazy dołącz również katalog plików.
 
 ### Ważne

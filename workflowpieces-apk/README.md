@@ -36,12 +36,17 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   w pamięci strony; jej przeładowanie wymaga ponownego logowania. Po `401`
   klient próbuje odświeżyć sesję i ponowić żądanie raz.
 - Lista kawałków z paginacją i filtrem aktywności, dodawanie, edycja oraz dezaktywacja.
-  Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji (maks. 100 znaków).
-  Formularz zawsze pokazuje trzy osobne pola: **Treść lub opis**, **Obraz** i **Film**.
-  Możesz zapisać obraz i film razem, z opisem lub bez niego. Wystarczy też sam tekst
-  lub jeden załącznik. Każdy załącznik można podmienić albo usunąć niezależnie.
-  W kolumnie **Akcje** wybierz **Podgląd**, aby otworzyć zapisane załączniki
-  w jednym panelu. Możesz pobrać każdy plik osobno.
+  Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji. Formularz pokazuje limit pobrany z bazy przez API i liczy znaki Unicode po usunięciu skrajnych białych znaków.
+  Formularz pokazuje osobne pola **Treść lub opis**, **Obrazy** i **Film**.
+  Do jednego kawałka możesz dodać do 10 obrazów i jeden film, z opisem lub bez
+  niego. W edycji możesz dopisywać i usuwać pojedyncze obrazy, nie zmieniając filmu.
+  W kolumnie **Akcje** ikona oka otwiera podgląd także bez załączników, ołówek
+  otwiera edycję, a przekreślone kółko dezaktywuje aktywny kawałek po potwierdzeniu.
+  Jeśli są zdjęcia, przewijaj galerię w poziomie albo użyj
+  przycisków **Poprzedni obraz** i **Następny obraz**.
+  Kliknij zdjęcie, aby otworzyć powiększoną galerię. Przewijaj w poziomie,
+  użyj przycisków lub strzałek na klawiaturze. **Esc** zamyka powiększenie
+  i wraca do ostatnio oglądanego zdjęcia.
+  Film i przyciski pobierania są w tym samym panelu.
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
-- Administrator może dodatkowo przeglądać historię zmian kawałka oraz tworzyć
-  i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.
+- Administrator może tworzyć i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.
