@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS users (
  id BIGSERIAL PRIMARY KEY,
  username VARCHAR(80) NOT NULL UNIQUE,
@@ -14,12 +16,31 @@ CREATE TABLE IF NOT EXISTS pieces (
  typ VARCHAR(100) NOT NULL,
  data_modyfikacji TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  uzytkownik_modyfikujacy BIGINT NOT NULL REFERENCES users(id),
- aktywny BOOLEAN NOT NULL DEFAULT TRUE,
- CONSTRAINT pieces_content_check CHECK (
-  (typ = 'tekstowy' AND kawalek IS NOT NULL) OR
-  (typ IN ('obrazkowy', 'filmowy') AND kawalek IS NULL)
- )
+ aktywny BOOLEAN NOT NULL DEFAULT TRUE
 );
+
+-- Aktualizacja baz sprzed wprowadzenia nazw i plików kawałków.
+ALTER TABLE pieces
+ ADD COLUMN IF NOT EXISTS nazwa VARCHAR(100),
+ ALTER COLUMN kawalek DROP NOT NULL;
+UPDATE pieces SET nazwa = 'Kawałek #' || id WHERE nazwa IS NULL;
+ALTER TABLE pieces ALTER COLUMN nazwa SET NOT NULL;
+
+DO $piece_types$
+BEGIN
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_constraint
+  WHERE conrelid = 'pieces'::regclass AND conname = 'pieces_content_check'
+ ) THEN
+  UPDATE pieces SET typ = 'tekstowy' WHERE kawalek IS NOT NULL AND typ <> 'tekstowy';
+  ALTER TABLE pieces ADD CONSTRAINT pieces_content_check CHECK (
+   (typ = 'tekstowy' AND kawalek IS NOT NULL) OR
+   (typ IN ('obrazkowy', 'filmowy') AND kawalek IS NULL)
+  );
+ END IF;
+END;
+$piece_types$;
+
 CREATE INDEX IF NOT EXISTS pieces_type_idx ON pieces(typ);
 CREATE INDEX IF NOT EXISTS pieces_active_idx ON pieces(aktywny);
 CREATE TABLE IF NOT EXISTS files (
@@ -73,6 +94,8 @@ END;
 $bootstrap_admin$;
 
 REVOKE EXECUTE ON FUNCTION workflowpieces_create_first_admin(text, text) FROM PUBLIC;
+
+COMMIT;
 
 -- Wprowadzanie admina
 -- SELECT workflowpieces_create_first_admin(

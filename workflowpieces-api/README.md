@@ -6,25 +6,25 @@ Serwer Node.js + Express + PostgreSQL. Node.js >=20.
 
 1. `cp .env.example .env`
 2. W `.env` ustaw `JWT_SECRET` (min. 32 losowe znaki), `POSTGRES_PASSWORD` oraz popraw `DATABASE_URL` tak, aby hasło było takie samo jak `POSTGRES_PASSWORD`.
-3. `docker compose up -d`
+3. `docker compose up -d`. Jeśli baza już istnieje, wykonaj [aktualizację schematu](#aktualizacja-istniejącej-bazy).
 4. `npm install`
 5. `npm run dev`
 6. Utwórz pierwszego administratora [z SQL](#pierwszy-administrator-z-sql) lub poleceniem `npm run create-admin -- LOGIN EMAIL HASLO`.
 7. Test: `curl http://localhost:3000/api/health`
 
-Schemat SQL uruchamia się automatycznie tylko przy **pierwszym** utworzeniu wolumenu PostgreSQL. Przy istniejącej bazie wykonaj migrację SQL ręcznie. Nie uruchamiaj `docker compose down -v`, jeśli chcesz zachować dane.
+Plik [schema.sql](./sql/schema.sql) zarówno tworzy nową bazę aplikacji, jak i aktualizuje istniejący schemat. Docker Compose wykonuje go automatycznie tylko przy **pierwszym** utworzeniu wolumenu PostgreSQL.
 
 Testy integracyjne (`npm test`) wymagają adresu osobnej bazy w `TEST_DATABASE_URL`. Używają tymczasowego schematu i katalogu plików. Bez tej zmiennej są pomijane.
 
 ### Aktualizacja istniejącej bazy
 
-Przed uruchomieniem nowego API wykonaj [migrate-piece-types.sql](./sql/migrate-piece-types.sql) jako skrypt SQL (w DBeaverze `Alt+X`). Migracja tworzy tabelę `files` i zmienia dotychczasowe etykiety typu (np. `javascript`) na `tekstowy`, bez zmiany treści kawałków. Jeśli starsza baza nie miała kolumny `nazwa`, nada również brakujące nazwy `Kawałek #ID`. Nowe bazy otrzymują ten schemat automatycznie.
+W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Przed uruchomieniem nowego API wykonaj cały [schema.sql](./sql/schema.sql) jako skrypt (`Alt+X`). Nie trzeba uruchamiać dodatkowej migracji ani usuwać wolumenu. Skrypt można wykonać ponownie.
+
+Aktualizacja tworzy tabelę `files` i zmienia dawne etykiety typu (np. `javascript`) na `tekstowy`, bez zmiany treści kawałków. Uzupełnia też brakujące nazwy (`Kawałek #ID`). Zachowuje istniejące nazwy i powiązania z plikami.
 
 ## Pierwszy administrator z SQL
 
-W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Jeśli baza już istnieje, otwórz aktualny [schema.sql](./sql/schema.sql) i wykonaj cały plik jako skrypt (`Alt+X`), aby zarejestrować funkcję. Nie trzeba usuwać wolumenu.
-
-W nowym edytorze SQL dla tego samego połączenia wykonaj poniższe zapytanie (`Ctrl+Enter`):
+Po wdrożeniu schematu połącz się w DBeaverze z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). W nowym edytorze SQL wykonaj poniższe zapytanie (`Ctrl+Enter`):
 
 ```sql
 SELECT workflowpieces_create_first_admin(
@@ -33,7 +33,7 @@ SELECT workflowpieces_create_first_admin(
 ) AS wynik;
 ```
 
-W oknie parametrów podaj e-mail i hasło (min. 12 znaków, maks. 72 bajty). Nie zapisuj hasła w pliku SQL. Funkcja używa `pgcrypto`, aby zapisać tylko hash bcrypt. Jeśli automatyczne zatwierdzanie jest wyłączone, po wykonaniu skryptu i po utworzeniu konta zatwierdź zmiany przyciskiem **Commit**.
+W oknie parametrów podaj e-mail i hasło (min. 12 znaków, maks. 72 bajty). Nie zapisuj hasła w pliku SQL. Funkcja używa `pgcrypto`, aby zapisać tylko hash bcrypt. Jeśli automatyczne zatwierdzanie jest wyłączone, po utworzeniu konta zatwierdź zmiany przyciskiem **Commit**.
 
 Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego konta `admin` albo o tym, że administrator już istnieje. Po utworzeniu konta zaloguj się do aplikacji **adresem e-mail** i podanym hasłem.
 
