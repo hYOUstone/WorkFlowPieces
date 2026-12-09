@@ -1,0 +1,65 @@
+CREATE TABLE IF NOT EXISTS users (
+ id BIGSERIAL PRIMARY KEY,
+ username VARCHAR(80) NOT NULL UNIQUE,
+ email VARCHAR(254) NOT NULL UNIQUE,
+ password_hash TEXT NOT NULL,
+ role VARCHAR(20) NOT NULL DEFAULT 'user' CHECK(role IN ('user','admin')),
+ active BOOLEAN NOT NULL DEFAULT TRUE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS pieces (
+ id BIGSERIAL PRIMARY KEY,
+ kawalek TEXT NOT NULL,
+ typ VARCHAR(100) NOT NULL,
+ data_modyfikacji TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ uzytkownik_modyfikujacy BIGINT NOT NULL REFERENCES users(id),
+ aktywny BOOLEAN NOT NULL DEFAULT TRUE
+);
+CREATE INDEX IF NOT EXISTS pieces_type_idx ON pieces(typ);
+CREATE INDEX IF NOT EXISTS pieces_active_idx ON pieces(aktywny);
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+ id BIGSERIAL PRIMARY KEY,
+ user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ token_hash CHAR(64) NOT NULL UNIQUE,
+ expires_at TIMESTAMPTZ NOT NULL,
+ revoked_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS refresh_user_idx ON refresh_tokens(user_id);
+CREATE TABLE IF NOT EXISTS piece_history (
+ id BIGSERIAL PRIMARY KEY,
+ piece_id BIGINT NOT NULL REFERENCES pieces(id),
+ changed_by BIGINT NOT NULL REFERENCES users(id),
+ changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ action VARCHAR(20) NOT NULL,
+ previous_value JSONB
+);
+
+DO $bootstrap_admin$
+DECLARE
+ admin_email text := NULLIF(lower(btrim(current_setting('workflowpieces.bootstrap_admin_email', true))), '');
+ admin_hash text := NULLIF(current_setting('workflowpieces.bootstrap_admin_hash', true), '');
+BEGIN
+ IF admin_email IS NULL AND admin_hash IS NULL THEN
+  RETURN;
+ END IF;
+
+ IF admin_email IS NULL OR char_length(admin_email) > 254
+    OR admin_email !~ '^(?![.])(?!.*[.][.])[a-z0-9_''+.-]*[a-z0-9_+-]@([a-z0-9][a-z0-9-]*[.])+[a-z]{2,}$' THEN
+  RAISE EXCEPTION 'Bootstrap administratora: podaj poprawny adres e-mail.';
+ END IF;
+ IF admin_hash IS NULL OR admin_hash !~ '^[$]2[ab][$]12[$][./A-Za-z0-9]{53}$' THEN
+  RAISE EXCEPTION 'Bootstrap administratora: wymagany hash bcrypt z kosztem 12.';
+ END IF;
+
+ LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;
+ IF EXISTS (SELECT 1 FROM users WHERE role = 'admin') THEN
+  RAISE NOTICE 'Konto administratora istnieje. Pomijam bootstrap.';
+  RETURN;
+ END IF;
+
+ INSERT INTO users (username, email, password_hash, role)
+ VALUES ('admin', admin_email, admin_hash, 'admin');
+ RAISE NOTICE 'Utworzono pierwszego administratora.';
+END;
+$bootstrap_admin$;

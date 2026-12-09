@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pl" ng-csp="no-unsafe-eval">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WorkFlowPieces</title>
+  </head>
+  <body ng-controller="AppController as vm">
+    <header class="topbar" ng-cloak>
+      <div class="topbar-inner">
+        <strong class="brand">WorkFlowPieces</strong>
+        <nav ng-if="vm.profile" aria-label="Widoki aplikacji">
+          <button type="button" class="secondary" ng-click="vm.openView('pieces')"
+                  ng-disabled="vm.busy || vm.view === 'pieces'">Kawałki</button>
+          <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
+                  ng-click="vm.openView('users')" ng-disabled="vm.busy || vm.view === 'users'">Użytkownicy</button>
+        </nav>
+        <div class="session" ng-if="vm.profile">
+          <span>{{ vm.profile.username }} · {{ vm.profile.role }}</span>
+          <button type="button" class="secondary" ng-click="vm.logout()" ng-disabled="vm.busy">Wyloguj</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout" ng-cloak ng-attr-aria-busy="{{ vm.busy ? 'true' : 'false' }}">
+      <p class="alert" role="alert" ng-if="vm.error" ng-bind="vm.error"></p>
+      <p class="notice" role="status" ng-if="vm.notice" ng-bind="vm.notice"></p>
+
+      <section class="panel login" ng-if="!vm.profile" aria-labelledby="login-title">
+        <h1 id="login-title">Zaloguj się</h1>
+        <p class="muted">Użyj adresu e-mail i hasła konta WorkFlowPieces.</p>
+        <form name="loginForm" ng-submit="vm.login()">
+          <label for="login-email">E-mail</label>
+          <input id="login-email" ng-model="vm.credentials.email" type="email" autocomplete="username"
+                 required ng-disabled="vm.busy">
+          <label for="login-password">Hasło</label>
+          <input id="login-password" ng-model="vm.credentials.password" type="password"
+                 autocomplete="current-password" ng-trim="false" required ng-disabled="vm.busy">
+          <button type="submit" ng-disabled="vm.busy || loginForm.$invalid">
+            {{ vm.busy ? 'Logowanie…' : 'Zaloguj' }}
+          </button>
+        </form>
+      </section>
+
+      <section ng-if="vm.profile && vm.view === 'pieces'" aria-labelledby="pieces-title">
+        <div class="section-header">
+          <h1 id="pieces-title">Kawałki</h1>
+          <button type="button" ng-click="vm.newPiece()" ng-disabled="vm.busy || vm.pieceDraft">Dodaj kawałek</button>
+        </div>
+
+        <form class="panel" name="pieceForm" ng-if="vm.pieceDraft" ng-submit="vm.savePiece()">
+          <fieldset ng-disabled="vm.busy">
+            <legend>{{ vm.pieceDraft.id ? 'Edytuj kawałek #' + vm.pieceDraft.id : 'Nowy kawałek' }}</legend>
+            <label for="piece-type">Typ</label>
+            <input id="piece-type" ng-model="vm.pieceDraft.typ" maxlength="100" placeholder="np. javascript" required>
+            <label for="piece-text">Treść kawałka</label>
+            <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
+                      rows="6" spellcheck="false" required></textarea>
+            <label class="check"><input type="checkbox" ng-model="vm.pieceDraft.aktywny"> Aktywny</label>
+            <div class="actions">
+              <button type="submit" ng-disabled="pieceForm.$invalid">Zapisz kawałek</button>
+              <button type="button" class="secondary" ng-click="vm.pieceDraft = null">Anuluj</button>
+            </div>
+          </fieldset>
+        </form>
+
+        <form class="panel filters" ng-submit="vm.filterPieces()">
+          <div>
+            <label for="filter-type">Filtr typu</label>
+            <input id="filter-type" ng-model="vm.filters.typ" maxlength="100" ng-disabled="vm.busy">
+          </div>
+          <div>
+            <label for="filter-active">Status</label>
+            <select id="filter-active" ng-model="vm.filters.aktywny" ng-disabled="vm.busy">
+              <option value="">Wszystkie</option>
+              <option value="true">Aktywne</option>
+              <option value="false">Nieaktywne</option>
+            </select>
+          </div>
+          <button type="submit" class="secondary" ng-disabled="vm.busy">Filtruj</button>
+        </form>
+
+        <div class="panel" ng-if="vm.history">
+          <div class="section-header">
+            <h2>Historia kawałka #{{ vm.history.id }}</h2>
+            <button type="button" class="secondary" ng-click="vm.history = null">Zamknij historię</button>
+          </div>
+          <p ng-if="!vm.history.entries.length">Brak wpisów w historii.</p>
+          <details ng-repeat="entry in vm.history.entries track by entry.id">
+            <summary>{{ entry.changed_at | date:'yyyy-MM-dd HH:mm' }} · {{ entry.action }} · użytkownik #{{ entry.changed_by }}</summary>
+            <pre ng-bind="entry.previous_value | json"></pre>
+          </details>
+        </div>
+
+        <div class="panel">
+          <p class="muted" ng-if="!vm.pieces.data.length && !vm.busy">Brak kawałków do wyświetlenia.</p>
+          <div class="table-scroll" ng-if="vm.pieces.data.length">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">ID</th><th scope="col">Kawałek</th><th scope="col">Typ</th>
+                  <th scope="col">Zmodyfikowano</th><th scope="col">Użytkownik</th>
+                  <th scope="col">Status</th><th scope="col">Akcje</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr ng-repeat="piece in vm.pieces.data track by piece.id">
+                  <td>{{ piece.id }}</td>
+                  <td><pre class="excerpt" ng-bind="piece.kawalek | limitTo:160"></pre></td>
+                  <td>{{ piece.typ }}</td>
+                  <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
+                  <td>{{ piece.modyfikujacy_login || piece.uzytkownik_modyfikujacy }}</td>
+                  <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>
+                  <td class="actions">
+                    <button type="button" class="secondary" ng-click="vm.editPiece(piece.id)"
+                            ng-disabled="vm.busy || vm.pieceDraft">Edytuj</button>
+                    <button type="button" class="secondary" ng-if="piece.aktywny"
+                            ng-click="vm.deactivate(piece.id)" ng-disabled="vm.busy">Dezaktywuj</button>
+                    <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
+                            ng-click="vm.showHistory(piece.id)" ng-disabled="vm.busy">Historia</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pager" ng-if="vm.pieces.total">
+            <button type="button" class="secondary" ng-disabled="vm.busy || vm.pieces.page <= 1"
+                    ng-click="vm.pageTo(vm.pieces.page - 1)">Poprzednia</button>
+            <span>Strona {{ vm.pieces.page }} · Łącznie: {{ vm.pieces.total }}</span>
+            <button type="button" class="secondary" ng-disabled="vm.busy || vm.pieces.page * vm.pieces.limit >= vm.pieces.total"
+                    ng-click="vm.pageTo(vm.pieces.page + 1)">Następna</button>
+          </div>
+        </div>
+      </section>
+
+      <section ng-if="vm.profile.role === 'admin' && vm.view === 'users'" aria-labelledby="users-title">
+        <div class="section-header">
+          <h1 id="users-title">Użytkownicy</h1>
+          <button type="button" ng-click="vm.newUser()" ng-disabled="vm.busy || vm.userDraft">Dodaj konto</button>
+        </div>
+        <form class="panel" name="accountForm" ng-if="vm.userDraft" ng-submit="vm.saveUser()">
+          <fieldset ng-disabled="vm.busy">
+            <legend>{{ vm.userDraft.id ? 'Edytuj konto: ' + vm.userDraft.username : 'Nowe konto' }}</legend>
+            <div ng-if="!vm.userDraft.id">
+              <label for="user-name">Login</label>
+              <input id="user-name" ng-model="vm.userDraft.username" minlength="3" maxlength="80" required>
+              <label for="user-email">E-mail</label>
+              <input id="user-email" ng-model="vm.userDraft.email" type="email" maxlength="254" required>
+            </div>
+            <label for="user-role">Rola</label>
+            <select id="user-role" ng-model="vm.userDraft.role"
+                    ng-disabled="vm.userDraft.id === vm.profile.id">
+              <option value="user">user</option>
+              <option value="admin">admin</option>
+            </select>
+            <label class="check" ng-if="vm.userDraft.id">
+              <input type="checkbox" ng-model="vm.userDraft.active" ng-disabled="vm.userDraft.id === vm.profile.id">
+              Konto aktywne
+            </label>
+            <label for="user-password">{{ vm.userDraft.id ? 'Nowe hasło (opcjonalne)' : 'Hasło (min. 12 znaków)' }}</label>
+            <input id="user-password" ng-model="vm.userDraft.password" type="password" autocomplete="new-password"
+                   minlength="12" maxlength="128" ng-trim="false" ng-required="!vm.userDraft.id">
+            <div class="actions">
+              <button type="submit" ng-disabled="accountForm.$invalid">Zapisz konto</button>
+              <button type="button" class="secondary" ng-click="vm.userDraft = null">Anuluj</button>
+            </div>
+          </fieldset>
+        </form>
+        <div class="panel">
+          <p class="muted" ng-if="!vm.users.length && !vm.busy">Brak kont do wyświetlenia.</p>
+          <div class="table-scroll" ng-if="vm.users.length">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Login</th><th scope="col">E-mail</th><th scope="col">Rola</th>
+                  <th scope="col">Status</th><th scope="col">Akcje</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr ng-repeat="user in vm.users track by user.id">
+                  <td>{{ user.username }}</td><td>{{ user.email }}</td><td>{{ user.role }}</td>
+                  <td><span class="badge" ng-class="{active: user.active}">{{ user.active ? 'Aktywne' : 'Nieaktywne' }}</span></td>
+                  <td>
+                    <button type="button" class="secondary" ng-click="vm.editUser(user)"
+                            ng-disabled="vm.busy || vm.userDraft">Edytuj konto</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+    <noscript>Do uruchomienia aplikacji potrzebny jest JavaScript.</noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
