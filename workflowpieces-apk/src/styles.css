@@ -64,7 +64,6 @@ legend { padding: 0; font-weight: 700; font-size: 1.15rem; }
 .alert { background: #ffe4e2; color: #841d24; }
 .notice { background: #e1f5e8; color: #145235; }
 .media-preview { display: block; max-width: 100%; max-height: 60vh; }
-.file-name { overflow-wrap: anywhere; }
 
 .table-scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
@@ -73,7 +72,6 @@ th { background: #f3f6fa; }
 .badge { display: inline-block; border-radius: 1rem; padding: 0 .55rem; background: #e6eaf0; }
 .badge.active { background: #e1f5e8; color: #145235; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.excerpt { margin: 0; min-width: 10rem; max-width: 25rem; }
 .pager { justify-content: end; margin-top: .75rem; }
 
 @media (max-width: 38rem) {

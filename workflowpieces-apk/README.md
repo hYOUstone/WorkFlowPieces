@@ -38,8 +38,8 @@ plików statycznych host musi także przekazywać `/api` do backendu.
 - Lista kawałków z paginacją i filtrami, dodawanie, edycja oraz dezaktywacja.
   Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji (maks. 100 znaków).
   Z listy **Typ** wybierz **Tekstowy**, **Obrazkowy** albo **Filmowy**. W zależności
-  od typu wpisz treść lub wybierz plik. Kliknij nazwę pliku na liście kawałków,
-  aby otworzyć podgląd lub go pobrać.
+  od typu wpisz treść lub wybierz plik. W kolumnie **Akcje** wybierz **Podgląd**,
+  aby otworzyć lub pobrać plik kawałka.
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
 - Administrator może dodatkowo przeglądać historię zmian kawałka oraz tworzyć
   i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.

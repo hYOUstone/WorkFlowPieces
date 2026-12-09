@@ -132,8 +132,8 @@
             <table>
               <thead>
                 <tr>
-                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Kawałek</th><th scope="col">Typ</th>
-                  <th scope="col">Zmodyfikowano</th><th scope="col">Użytkownik</th>
+                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Typ</th>
+                  <th scope="col">Zmodyfikowano</th>
                   <th scope="col">Status</th><th scope="col">Akcje</th>
                 </tr>
               </thead>
@@ -141,16 +141,12 @@
                 <tr ng-repeat="piece in vm.pieces.data track by piece.id">
                   <td>{{ piece.id }}</td>
                   <td>{{ piece.nazwa }}</td>
-                  <td>
-                    <pre class="excerpt" ng-if="piece.typ === 'tekstowy'" ng-bind="piece.kawalek | limitTo:160"></pre>
-                    <button type="button" class="secondary file-name" ng-if="piece.plik"
-                            ng-click="vm.previewPiece(piece)" ng-disabled="vm.busy" ng-bind="piece.plik.nazwa"></button>
-                  </td>
                   <td>{{ vm.pieceTypes[piece.typ].label }}</td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
-                  <td>{{ piece.modyfikujacy_login || piece.uzytkownik_modyfikujacy }}</td>
                   <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>
                   <td class="actions">
+                    <button type="button" class="secondary" ng-if="piece.plik"
+                            ng-click="vm.previewPiece(piece)" ng-disabled="vm.busy">Podgląd</button>
                     <button type="button" class="secondary" ng-click="vm.editPiece(piece.id)"
                             ng-disabled="vm.busy || vm.pieceDraft">Edytuj</button>
                     <button type="button" class="secondary" ng-if="piece.aktywny"
