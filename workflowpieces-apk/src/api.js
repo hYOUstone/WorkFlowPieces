@@ -20,9 +20,10 @@ function apiError({ status, data }) {
 export function createApi($http, $q) {
   let tokens;
 
-  function send(method, path, { data, params, accessToken } = {}) {
+  function send(method, path, { data, params, accessToken, responseType } = {}) {
     const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
-    return $http({ method, url: `/api${path}`, headers, data, params }).then(
+    if (data instanceof FormData) headers['Content-Type'] = undefined;
+    return $http({ method, url: `/api${path}`, headers, data, params, ...(responseType && { responseType }) }).then(
       (response) => response.data,
       (response) => { throw apiError(response); }
     );

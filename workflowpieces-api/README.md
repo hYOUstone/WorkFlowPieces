@@ -14,19 +14,11 @@ Serwer Node.js + Express + PostgreSQL. Node.js >=20.
 
 Schemat SQL uruchamia się automatycznie tylko przy **pierwszym** utworzeniu wolumenu PostgreSQL. Przy istniejącej bazie wykonaj migrację SQL ręcznie. Nie uruchamiaj `docker compose down -v`, jeśli chcesz zachować dane.
 
-Test integracyjny (`npm test`) wymaga adresu osobnej bazy w `TEST_DATABASE_URL`. Test tworzy w niej tymczasowy schemat, a bez tej zmiennej jest pomijany.
+Testy integracyjne (`npm test`) wymagają adresu osobnej bazy w `TEST_DATABASE_URL`. Używają tymczasowego schematu i katalogu plików. Bez tej zmiennej są pomijane.
 
-### Starsza baza bez kolumny `pieces.nazwa`
+### Aktualizacja istniejącej bazy
 
-Jeśli tabela `pieces` nie ma jeszcze kolumny `nazwa`, wykonaj poniższą migrację przed uruchomieniem nowej wersji API. Istniejące kawałki otrzymają nazwy `Kawałek #ID`, które można zmienić w edycji.
-
-```sql
-BEGIN;
-ALTER TABLE pieces ADD COLUMN IF NOT EXISTS nazwa VARCHAR(100);
-UPDATE pieces SET nazwa = 'Kawałek #' || id WHERE nazwa IS NULL;
-ALTER TABLE pieces ALTER COLUMN nazwa SET NOT NULL;
-COMMIT;
-```
+Przed uruchomieniem nowego API wykonaj [migrate-piece-types.sql](./sql/migrate-piece-types.sql) jako skrypt SQL (w DBeaverze `Alt+X`). Migracja tworzy tabelę `files` i zmienia dotychczasowe etykiety typu (np. `javascript`) na `tekstowy`, bez zmiany treści kawałków. Jeśli starsza baza nie miała kolumny `nazwa`, nada również brakujące nazwy `Kawałek #ID`. Nowe bazy otrzymują ten schemat automatycznie.
 
 ## Pierwszy administrator z SQL
 
@@ -56,8 +48,9 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 | POST | /api/auth/refresh | Odświeżenie tokenów (rotacja) | refreshToken |
 | POST | /api/auth/logout | Unieważnienie refresh tokenu | refreshToken |
 | GET | /api/auth/me | Profil | Bearer JWT |
-| GET | /api/pieces?page=1&limit=20&typ=js&aktywny=true | Lista | Bearer JWT |
+| GET | /api/pieces?page=1&limit=20&typ=tekstowy&aktywny=true | Lista | Bearer JWT |
 | GET | /api/pieces/:id | Szczegóły | Bearer JWT |
+| GET | /api/pieces/:id/file | Pobranie pliku kawałka | Bearer JWT |
 | POST | /api/pieces | Utworzenie | Bearer JWT |
 | PATCH/PUT | /api/pieces/:id | Aktualizacja | Bearer JWT |
 | DELETE | /api/pieces/:id | Dezaktywacja (soft delete) | Bearer JWT |
@@ -71,9 +64,17 @@ Przy tworzeniu kawałka `nazwa` jest wymagana (od 1 do 100 znaków po usunięciu
 ```bash
 curl -X POST http://localhost:3000/api/users -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"username":"tester","email":"tester@example.com","password":"SilneHaslo123!","role":"user"}'
 curl -X POST http://localhost:3000/api/auth/login -H 'Content-Type: application/json' -d '{"email":"tester@example.com","password":"SilneHaslo123!"}'
-curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","typ":"javascript","aktywny":true}'
+curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","typ":"tekstowy","aktywny":true}'
+curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowy obraz' -F 'typ=obrazkowy' -F 'plik=@obraz.png'
+curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowy film' -F 'typ=filmowy' -F 'plik=@film.mp4'
 curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Log diagnostyczny"}'
 ```
+
+### Pliki kawałków
+
+- Typ `tekstowy` wymaga pola `kawalek` i nie przyjmuje pliku. Typy `obrazkowy` i `filmowy` przyjmują jeden plik w polu `plik` (`multipart/form-data`) zamiast tekstu. Obrazy: JPG, PNG, GIF, WebP; filmy: MP4, WebM. Limit: 100 MiB na plik.
+- Edycja kawałka multimedialnego bez nowego pliku zachowuje obecny plik, jeśli typ nie uległ zmianie. Zmiana typu wymaga nowej treści lub pliku. Podmiana pliku lub przejście na tekst usuwa nieużywany plik z dysku; historia zachowuje jego metadane. Dezaktywacja zachowuje treść i plik.
+- `files.path` przechowuje ścieżkę względną względem [uploads/](./uploads/) (można ustawić inny katalog przez `UPLOAD_DIR`). Pliki nie są publiczne, odczyt wymaga zalogowania. Do kopii zapasowej bazy dołącz również katalog plików.
 
 ### Ważne
 

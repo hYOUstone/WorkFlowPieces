@@ -7,10 +7,21 @@ function AppController(api, $q, $window) {
   const pageSize = 20;
   const piecePath = (id) => `/pieces/${encodeURIComponent(id)}`;
   let appliedFilters;
+  vm.pieceTypes = {
+    tekstowy: { label: 'Tekstowy' },
+    obrazkowy: { label: 'Obrazkowy', accept: 'image/jpeg,image/png,image/apng,image/gif,image/webp' },
+    filmowy: { label: 'Filmowy', accept: 'video/mp4,video/webm' }
+  };
+
+  vm.closePreview = () => {
+    if (vm.preview) $window.URL.revokeObjectURL(vm.preview.url);
+    vm.preview = null;
+  };
 
   function clearWorkspace() {
+    vm.closePreview();
     vm.view = 'pieces';
-    vm.filters = { typ: '', aktywny: '' };
+    vm.filters = { typ: null, aktywny: '' };
     appliedFilters = {};
     vm.pieces = { data: [], page: 1, limit: pageSize, total: 0 };
     vm.pieceDraft = null;
@@ -41,6 +52,7 @@ function AppController(api, $q, $window) {
     return api.request('GET', '/pieces', { params: { ...filters, page, limit: pageSize } }).then((result) => {
       const lastPage = Math.max(1, Math.ceil(result.total / result.limit));
       if (result.page > lastPage) return loadPieces(lastPage, filters);
+      vm.closePreview();
       vm.pieces = result;
       appliedFilters = filters;
     });
@@ -71,6 +83,7 @@ function AppController(api, $q, $window) {
   });
 
   vm.openView = (view) => run(() => {
+    vm.closePreview();
     vm.view = view;
     if (view === 'users') return loadUsers();
     vm.userDraft = null;
@@ -91,14 +104,24 @@ function AppController(api, $q, $window) {
     return loadPieces(page);
   });
 
-  vm.newPiece = () => { vm.pieceDraft = { nazwa: '', kawalek: '', typ: '', aktywny: true }; };
+  vm.newPiece = () => { vm.pieceDraft = { nazwa: '', kawalek: '', typ: 'tekstowy', aktywny: true }; };
   vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then((piece) => {
-    vm.pieceDraft = piece;
+    vm.pieceDraft = { ...piece, originalType: piece.typ };
   }));
+  vm.keepsPieceFile = () => vm.pieceDraft.plik && vm.pieceDraft.originalType === vm.pieceDraft.typ;
   vm.savePiece = () => run(() => {
-    const { id, nazwa, kawalek, typ, aktywny } = vm.pieceDraft;
+    const { id, nazwa, kawalek, typ, aktywny, upload } = vm.pieceDraft;
+    const fields = { nazwa, typ, aktywny };
+    let data = fields;
+    if (typ === 'tekstowy') {
+      fields.kawalek = kawalek;
+    } else if (upload) {
+      data = new $window.FormData();
+      for (const [field, value] of Object.entries(fields)) data.append(field, value);
+      data.append('plik', upload);
+    }
     return api.request(id ? 'PATCH' : 'POST', id ? piecePath(id) : '/pieces', {
-      data: { nazwa, kawalek, typ, aktywny }
+      data
     }).then(() => {
       vm.pieceDraft = null;
       if (vm.history?.id === id) vm.history = null;
@@ -106,6 +129,22 @@ function AppController(api, $q, $window) {
       return loadPieces(id ? vm.pieces.page : 1);
     });
   });
+
+  vm.previewPiece = (piece) => run(() => api.request('GET', `${piecePath(piece.id)}/file`, {
+    responseType: 'blob'
+  }).then((blob) => {
+    if (!blob?.size || !vm.pieceTypes[piece.typ].accept.split(',').includes(blob.type)) {
+      throw new Error('API nie zwróciło pliku zgodnego z typem kawałka.');
+    }
+    vm.closePreview();
+    vm.preview = { piece, url: $window.URL.createObjectURL(blob) };
+  }));
+  vm.downloadPreview = () => {
+    const link = $window.document.createElement('a');
+    link.href = vm.preview.url;
+    link.download = vm.preview.piece.plik.nazwa;
+    link.click();
+  };
 
   vm.deactivate = (id) => {
     if (!$window.confirm('Dezaktywować kawałek? Pozostanie on w bazie.')) return;
@@ -147,5 +186,16 @@ function AppController(api, $q, $window) {
 const angular = window.angular;
 angular.module('workflowpieces', [])
   .factory('api', ['$http', '$q', createApi])
-  .controller('AppController', ['api', '$q', '$window', AppController]);
+  .controller('AppController', ['api', '$q', '$window', AppController])
+  .directive('pieceFile', () => ({
+    require: 'ngModel',
+    link(scope, element, attrs, model) {
+      function selectFile() {
+        const file = element[0].files[0];
+        scope.$evalAsync(() => model.$setViewValue(file));
+      }
+      element.on('change', selectFile);
+      scope.$on('$destroy', () => element.off('change', selectFile));
+    }
+  }));
 angular.bootstrap(document, ['workflowpieces'], { strictDi: true });

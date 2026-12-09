@@ -54,10 +54,23 @@
             <label for="piece-name">Nazwa</label>
             <input id="piece-name" ng-model="vm.pieceDraft.nazwa" maxlength="100" required>
             <label for="piece-type">Typ</label>
-            <input id="piece-type" ng-model="vm.pieceDraft.typ" maxlength="100" placeholder="np. javascript" required>
-            <label for="piece-text">Treść kawałka</label>
-            <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
-                      rows="6" spellcheck="false" required></textarea>
+            <select id="piece-type" ng-model="vm.pieceDraft.typ" ng-change="vm.pieceDraft.upload = null"
+                    ng-options="value as type.label for (value, type) in vm.pieceTypes" required></select>
+            <div ng-switch="vm.pieceDraft.typ">
+              <div ng-switch-when="tekstowy">
+                <label for="piece-text">Treść kawałka</label>
+                <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
+                          rows="6" spellcheck="false" required></textarea>
+              </div>
+              <div ng-switch-default>
+                <label for="piece-file">{{ vm.pieceDraft.typ === 'obrazkowy' ? 'Plik obrazu' : 'Plik filmu' }}</label>
+                <input id="piece-file" type="file" piece-file ng-model="vm.pieceDraft.upload"
+                       ng-attr-accept="{{ vm.pieceTypes[vm.pieceDraft.typ].accept }}" ng-required="!vm.keepsPieceFile()">
+                <p class="muted" ng-if="vm.keepsPieceFile()">
+                  Obecny plik: {{ vm.pieceDraft.plik.nazwa }}. Wybierz inny plik, aby go podmienić.
+                </p>
+              </div>
+            </div>
             <label class="check"><input type="checkbox" ng-model="vm.pieceDraft.aktywny"> Aktywny</label>
             <div class="actions">
               <button type="submit" ng-disabled="pieceForm.$invalid">Zapisz kawałek</button>
@@ -69,7 +82,10 @@
         <form class="panel filters" ng-submit="vm.filterPieces()">
           <div>
             <label for="filter-type">Filtr typu</label>
-            <input id="filter-type" ng-model="vm.filters.typ" maxlength="100" ng-disabled="vm.busy">
+            <select id="filter-type" ng-model="vm.filters.typ" ng-disabled="vm.busy"
+                    ng-options="value as type.label for (value, type) in vm.pieceTypes">
+              <option value="">Wszystkie typy</option>
+            </select>
           </div>
           <div>
             <label for="filter-active">Status</label>
@@ -81,6 +97,22 @@
           </div>
           <button type="submit" class="secondary" ng-disabled="vm.busy">Filtruj</button>
         </form>
+
+        <div class="panel" ng-if="vm.preview">
+          <div class="section-header">
+            <h2 ng-bind="vm.preview.piece.nazwa"></h2>
+            <div class="actions">
+              <button type="button" class="secondary" ng-click="vm.downloadPreview()">Pobierz plik</button>
+              <button type="button" class="secondary" ng-click="vm.closePreview()">Zamknij podgląd</button>
+            </div>
+          </div>
+          <p class="alert" role="alert" ng-if="vm.preview.failed">Nie można otworzyć podglądu. Możesz pobrać plik.</p>
+          <img class="media-preview" ng-if="!vm.preview.failed && vm.preview.piece.typ === 'obrazkowy'"
+               ng-src="{{ vm.preview.url }}" alt="{{ vm.preview.piece.nazwa }}" ng-on-error="vm.preview.failed = true">
+          <video class="media-preview" ng-if="!vm.preview.failed && vm.preview.piece.typ === 'filmowy'"
+                 ng-src="{{ vm.preview.url }}" ng-on-error="vm.preview.failed = true"
+                 controls aria-label="{{ vm.preview.piece.nazwa }}"></video>
+        </div>
 
         <div class="panel" ng-if="vm.history">
           <div class="section-header">
@@ -109,8 +141,12 @@
                 <tr ng-repeat="piece in vm.pieces.data track by piece.id">
                   <td>{{ piece.id }}</td>
                   <td>{{ piece.nazwa }}</td>
-                  <td><pre class="excerpt" ng-bind="piece.kawalek | limitTo:160"></pre></td>
-                  <td>{{ piece.typ }}</td>
+                  <td>
+                    <pre class="excerpt" ng-if="piece.typ === 'tekstowy'" ng-bind="piece.kawalek | limitTo:160"></pre>
+                    <button type="button" class="secondary file-name" ng-if="piece.plik"
+                            ng-click="vm.previewPiece(piece)" ng-disabled="vm.busy" ng-bind="piece.plik.nazwa"></button>
+                  </td>
+                  <td>{{ vm.pieceTypes[piece.typ].label }}</td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
                   <td>{{ piece.modyfikujacy_login || piece.uzytkownik_modyfikujacy }}</td>
                   <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>

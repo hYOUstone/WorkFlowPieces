@@ -14,6 +14,6 @@ app.use('/api/pieces',pieces);
 app.use('/api/users',users);
 app.get('/api/health',async(req,res,next)=>{try{await pool.query('SELECT 1');res.json({status:'ok'});}catch(e){next(e);}});
 app.use((req,res)=>res.status(404).json({error:'Nie znaleziono endpointu'}));
-app.use((err,req,res,next)=>{console.error(err);res.status(500).json({error:'Wewnętrzny błąd serwera'});});
+app.use((err,req,res,next)=>{if(res.headersSent)return next(err);console.error(err);res.status(500).json({error:'Wewnętrzny błąd serwera'});});
 const server=app.listen(Number(process.env.PORT||3000),()=>console.log(`API: http://localhost:${process.env.PORT||3000}`));
 process.on('SIGTERM',()=>server.close(()=>pool.end()));

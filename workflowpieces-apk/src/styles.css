@@ -63,6 +63,8 @@ legend { padding: 0; font-weight: 700; font-size: 1.15rem; }
 .alert, .notice { border-radius: .4rem; padding: .65rem .8rem; }
 .alert { background: #ffe4e2; color: #841d24; }
 .notice { background: #e1f5e8; color: #145235; }
+.media-preview { display: block; max-width: 100%; max-height: 60vh; }
+.file-name { overflow-wrap: anywhere; }
 
 .table-scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }

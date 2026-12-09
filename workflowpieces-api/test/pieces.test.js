@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import express from 'express';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB48dS8gAAAABJRU5ErkJggg==', 'base64');
+const mp4Header = Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex');
 
-test('nazwa kawałka jest walidowana, zapisywana i zachowywana w historii', {
+test('kawałki w API i PostgreSQL', {
   skip: !databaseUrl && 'Ustaw TEST_DATABASE_URL, aby uruchomić test z PostgreSQL.',
 }, async (t) => {
   const schema = `pieces_test_${randomBytes(8).toString('hex')}`;
@@ -15,6 +19,9 @@ test('nazwa kawałka jest walidowana, zapisywana i zachowywana w historii', {
   url.searchParams.set('options', `-csearch_path=${schema}`);
   process.env.DATABASE_URL = url.href;
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
+  const uploads = await mkdtemp(join(tmpdir(), 'workflowpieces-uploads-'));
+  process.env.UPLOAD_DIR = uploads;
+  t.after(() => rm(uploads, { recursive: true, force: true }));
   const { pool, query } = await import('../src/db.js');
   const { default: pieces } = await import('../src/routes/pieces.js');
   const { accessToken } = await import('../src/utils/tokens.js');
@@ -41,39 +48,109 @@ test('nazwa kawałka jest walidowana, zapisywana i zachowywana w historii', {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/pieces`;
-  const headers = { Authorization: `Bearer ${accessToken(user)}`, 'Content-Type': 'application/json' };
-  async function request(method, path, body) {
-    const response = await fetch(`${base}${path}`, { method, headers, body: JSON.stringify(body) });
-    return { status: response.status, data: await response.json() };
+  const auth = { Authorization: `Bearer ${accessToken(user)}` };
+  async function request(method, path, body, headers = auth) {
+    const options = { method, headers, body };
+    if (body && !(body instanceof FormData)) {
+      options.body = JSON.stringify(body);
+      options.headers = { ...headers, 'Content-Type': 'application/json' };
+    }
+    const response = await fetch(`${base}${path}`, options);
+    const mime = response.headers.get('Content-Type');
+    const data = mime?.startsWith('application/json') ? await response.json() : Buffer.from(await response.arrayBuffer());
+    return { status: response.status, data, mime };
   }
 
-  const fields = { kawalek: 'SELECT 1', typ: 'sql', aktywny: false };
-  const nazwa = 'N'.repeat(100);
-  for (const invalid of [undefined, ' \t ', `${nazwa}N`]) {
-    const response = await request('POST', '', { ...fields, nazwa: invalid });
-    assert.equal(response.status, 400);
-    assert.ok(response.data.error.fieldErrors.nazwa.length);
+  function media(fields, bytes, mime, filename) {
+    const form = new FormData();
+    for (const [field, value] of Object.entries(fields)) form.set(field, value);
+    if (bytes) form.set('plik', new Blob([bytes], { type: mime }), filename);
+    return form;
   }
 
-  const created = await request('POST', '', { ...fields, nazwa: ` ${nazwa} ` });
-  assert.equal(created.status, 201);
-  assert.equal(created.data.nazwa, nazwa);
-  const path = `/${created.data.id}`;
+  await t.test('waliduje i zachowuje nazwę oraz tekst', async () => {
+    const fields = { kawalek: 'SELECT 1', typ: 'tekstowy', aktywny: false };
+    const nazwa = 'N'.repeat(100);
+    for (const invalid of [undefined, ' \t ', `${nazwa}N`]) {
+      const response = await request('POST', '', { ...fields, nazwa: invalid });
+      assert.equal(response.status, 400);
+      assert.ok(response.data.error.fieldErrors.nazwa.length);
+    }
+    const invalidType = await request('POST', '', { ...fields, nazwa, typ: 'sql' });
+    assert.equal(invalidType.status, 400);
+    assert.equal((await request('POST', '', { nazwa, typ: 'tekstowy' })).status, 400);
 
-  const invalidEdit = await request('PATCH', path, { nazwa: '   ' });
-  assert.equal(invalidEdit.status, 400);
-  assert.ok(invalidEdit.data.error.fieldErrors.nazwa.length);
+    const created = await request('POST', '', { ...fields, nazwa: ` ${nazwa} ` });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.nazwa, nazwa);
+    assert.equal(created.data.plik, null);
+    const path = `/${created.data.id}`;
 
-  const renamed = await request('PATCH', path, { nazwa: ' Nowa nazwa ' });
-  assert.equal(renamed.status, 200);
-  assert.equal(renamed.data.nazwa, 'Nowa nazwa');
-  for (const [field, value] of Object.entries(fields)) assert.equal(renamed.data[field], value);
+    const invalidEdit = await request('PATCH', path, { nazwa: '   ' });
+    assert.equal(invalidEdit.status, 400);
+    assert.ok(invalidEdit.data.error.fieldErrors.nazwa.length);
 
-  const edited = await request('PUT', path, { typ: 'postgresql' });
-  assert.equal(edited.status, 200);
-  const saved = await request('GET', path);
-  assert.equal(saved.data.nazwa, 'Nowa nazwa');
-  assert.equal(saved.data.typ, 'postgresql');
-  const history = await request('GET', `${path}/history`);
-  assert.ok(history.data.some((entry) => entry.previous_value.nazwa === nazwa));
+    const renamed = await request('PATCH', path, { nazwa: ' Nowa nazwa ' });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.data.nazwa, 'Nowa nazwa');
+    for (const [field, value] of Object.entries(fields)) assert.equal(renamed.data[field], value);
+
+    const edited = await request('PUT', path, { kawalek: 'SELECT 2' });
+    assert.equal(edited.status, 200);
+    const saved = await request('GET', path);
+    assert.equal(saved.data.nazwa, 'Nowa nazwa');
+    assert.equal(saved.data.kawalek, 'SELECT 2');
+    const history = await request('GET', `${path}/history`);
+    assert.ok(history.data.some((entry) => entry.previous_value.nazwa === nazwa));
+  });
+
+  await t.test('wymaga właściwego pliku dla typu i sprząta po odrzuceniu', async () => {
+    const fields = { nazwa: 'Próba', typ: 'filmowy' };
+    assert.equal((await request('POST', '', media(fields))).status, 400);
+    assert.equal((await request('POST', '', media(fields, png, 'video/mp4', 'film.mp4'))).status, 400);
+    assert.equal((await request('POST', '', media({ ...fields, typ: 'tekstowy', kawalek: 'tekst' }, png, 'image/png', 'obraz.png'))).status, 400);
+    assert.deepEqual(await readdir(uploads), ['.incoming']);
+    assert.deepEqual(await readdir(join(uploads, '.incoming')), []);
+  });
+
+  await t.test('zapisuje oba rodzaje plików i obsługuje podmianę oraz powrót do tekstu', async () => {
+    const created = await request('POST', '', media({ nazwa: 'Obraz', typ: 'obrazkowy', aktywny: false }, png, 'image/png', 'żółć.png'));
+    assert.equal(created.status, 201);
+    const { id, plik } = created.data;
+    const path = `/${id}`;
+    assert.equal(created.data.kawalek, null);
+    assert.equal(created.data.aktywny, false);
+    assert.equal(plik.nazwa, 'żółć.png');
+    assert.equal(plik.mime_type, 'image/png');
+    assert.deepEqual(await readFile(join(uploads, plik.path)), png);
+    const list = await request('GET', '?typ=obrazkowy');
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.data.data.map((piece) => piece.plik), [plik]);
+    assert.equal((await request('GET', `${path}/file`, undefined, {})).status, 401);
+    const image = await request('GET', `${path}/file`);
+    assert.equal(image.mime, 'image/png');
+    assert.deepEqual(image.data, png);
+
+    const renamed = await request('PATCH', path, { nazwa: 'Nowa nazwa obrazu' });
+    assert.equal(renamed.status, 200);
+    assert.deepEqual(renamed.data.plik, plik);
+    assert.equal((await request('PATCH', path, { typ: 'filmowy' })).status, 400);
+    const replaced = await request('PATCH', path, media({ typ: 'filmowy' }, mp4Header, 'video/mp4', 'film.mp4'));
+    assert.equal(replaced.status, 200);
+    assert.equal(replaced.data.plik.mime_type, 'video/mp4');
+    const video = await request('GET', `${path}/file`);
+    assert.equal(video.mime, 'video/mp4');
+    assert.deepEqual(video.data, mp4Header);
+    assert.deepEqual(await readFile(join(uploads, replaced.data.plik.path)), mp4Header);
+    await assert.rejects(readFile(join(uploads, plik.path)), { code: 'ENOENT' });
+    const history = await request('GET', `${path}/history`);
+    assert.ok(history.data.some((entry) => entry.previous_value.plik?.path === plik.path));
+
+    const text = await request('PATCH', path, { typ: 'tekstowy', kawalek: 'Treść zamiast filmu' });
+    assert.equal(text.status, 200);
+    assert.equal(text.data.plik, null);
+    assert.equal(text.data.kawalek, 'Treść zamiast filmu');
+    assert.equal((await request('GET', `${path}/file`)).status, 404);
+    assert.deepEqual(await readdir(uploads), ['.incoming']);
+  });
 });

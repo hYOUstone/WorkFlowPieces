@@ -10,14 +10,24 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS pieces (
  id BIGSERIAL PRIMARY KEY,
  nazwa VARCHAR(100) NOT NULL,
- kawalek TEXT NOT NULL,
+ kawalek TEXT,
  typ VARCHAR(100) NOT NULL,
  data_modyfikacji TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  uzytkownik_modyfikujacy BIGINT NOT NULL REFERENCES users(id),
- aktywny BOOLEAN NOT NULL DEFAULT TRUE
+ aktywny BOOLEAN NOT NULL DEFAULT TRUE,
+ CONSTRAINT pieces_content_check CHECK (
+  (typ = 'tekstowy' AND kawalek IS NOT NULL) OR
+  (typ IN ('obrazkowy', 'filmowy') AND kawalek IS NULL)
+ )
 );
 CREATE INDEX IF NOT EXISTS pieces_type_idx ON pieces(typ);
 CREATE INDEX IF NOT EXISTS pieces_active_idx ON pieces(aktywny);
+CREATE TABLE IF NOT EXISTS files (
+ piece_id BIGINT PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,
+ path TEXT NOT NULL UNIQUE,
+ nazwa TEXT NOT NULL,
+ mime_type TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS refresh_tokens (
  id BIGSERIAL PRIMARY KEY,
  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
