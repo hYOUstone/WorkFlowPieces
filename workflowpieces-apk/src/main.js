@@ -6,22 +6,24 @@ function AppController(api, $q, $window) {
   const vm = this;
   const pageSize = 20;
   const piecePath = (id) => `/pieces/${encodeURIComponent(id)}`;
+  const mediaSlots = [
+    { name: 'obraz', label: 'Obraz', mimes: ['image/jpeg', 'image/png', 'image/apng', 'image/gif', 'image/webp'] },
+    { name: 'film', label: 'Film', mimes: ['video/mp4', 'video/webm'] }
+  ];
   let appliedFilters;
-  vm.pieceTypes = {
-    tekstowy: { label: 'Tekstowy' },
-    obrazkowy: { label: 'Obrazkowy', accept: 'image/jpeg,image/png,image/apng,image/gif,image/webp' },
-    filmowy: { label: 'Filmowy', accept: 'video/mp4,video/webm' }
-  };
+  vm.mediaSlots = mediaSlots;
 
   vm.closePreview = () => {
-    if (vm.preview) $window.URL.revokeObjectURL(vm.preview.url);
+    for (const file of vm.preview?.files ?? []) {
+      if (file.url) $window.URL.revokeObjectURL(file.url);
+    }
     vm.preview = null;
   };
 
   function clearWorkspace() {
     vm.closePreview();
     vm.view = 'pieces';
-    vm.filters = { typ: null, aktywny: '' };
+    vm.filters = { aktywny: '' };
     appliedFilters = {};
     vm.pieces = { data: [], page: 1, limit: pageSize, total: 0 };
     vm.pieceDraft = null;
@@ -91,10 +93,8 @@ function AppController(api, $q, $window) {
   });
 
   vm.filterPieces = () => run(() => {
-    const { typ, aktywny } = vm.filters;
-    const filters = {};
-    if (typ) filters.typ = typ;
-    if (aktywny) filters.aktywny = aktywny;
+    const { aktywny } = vm.filters;
+    const filters = aktywny ? { aktywny } : {};
     vm.history = null;
     return loadPieces(1, filters);
   });
@@ -104,21 +104,28 @@ function AppController(api, $q, $window) {
     return loadPieces(page);
   });
 
-  vm.newPiece = () => { vm.pieceDraft = { nazwa: '', kawalek: '', typ: 'tekstowy', aktywny: true }; };
-  vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then((piece) => {
-    vm.pieceDraft = { ...piece, originalType: piece.typ };
-  }));
-  vm.keepsPieceFile = () => vm.pieceDraft.plik && vm.pieceDraft.originalType === vm.pieceDraft.typ;
+  function openEditor(piece) {
+    vm.pieceDraft = { ...piece, uploads: {}, removals: {} };
+  }
+
+  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', aktywny: true, pliki: {} });
+  vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then(openEditor));
+  vm.needsPieceText = (draft) => !mediaSlots.some(({ name }) => (
+    draft.uploads[name] || (draft.pliki[name] && !draft.removals[name])
+  ));
   vm.savePiece = () => run(() => {
-    const { id, nazwa, kawalek, typ, aktywny, upload } = vm.pieceDraft;
-    const fields = { nazwa, typ, aktywny };
+    const { id, nazwa, kawalek, aktywny, uploads, removals } = vm.pieceDraft;
+    const fields = { nazwa, aktywny, kawalek: kawalek ?? '' };
+    for (const { name } of mediaSlots) {
+      if (removals[name]) fields[`usun_${name}`] = true;
+    }
     let data = fields;
-    if (typ === 'tekstowy') {
-      fields.kawalek = kawalek;
-    } else if (upload) {
+    if (mediaSlots.some(({ name }) => uploads[name])) {
       data = new $window.FormData();
       for (const [field, value] of Object.entries(fields)) data.append(field, value);
-      data.append('plik', upload);
+      for (const { name } of mediaSlots) {
+        if (uploads[name]) data.append(name, uploads[name]);
+      }
     }
     return api.request(id ? 'PATCH' : 'POST', id ? piecePath(id) : '/pieces', {
       data
@@ -130,19 +137,31 @@ function AppController(api, $q, $window) {
     });
   });
 
-  vm.previewPiece = (piece) => run(() => api.request('GET', `${piecePath(piece.id)}/file`, {
-    responseType: 'blob'
-  }).then((blob) => {
-    if (!blob?.size || !vm.pieceTypes[piece.typ].accept.split(',').includes(blob.type)) {
-      throw new Error('API nie zwróciło pliku zgodnego z typem kawałka.');
-    }
+  vm.previewPiece = (piece) => run(() => {
     vm.closePreview();
-    vm.preview = { piece, url: $window.URL.createObjectURL(blob) };
-  }));
-  vm.downloadPreview = () => {
+    const files = mediaSlots.filter(({ name }) => piece.pliki[name])
+      .map((slot) => ({ slot, filename: piece.pliki[slot.name].nazwa }));
+    const preview = { piece, files };
+    vm.preview = preview;
+    // Kolejność zapobiega równoczesnemu odświeżaniu tokenu dla obu plików.
+    return files.reduce((pending, file) => pending.then(() => {
+      if (vm.preview !== preview) return;
+      return api.request('GET', `${piecePath(piece.id)}/file/${file.slot.name}`, { responseType: 'blob' })
+        .then((blob) => {
+          if (!blob?.size || !file.slot.mimes.includes(blob.type)) {
+            throw new Error('API nie zwróciło pliku w oczekiwanym formacie.');
+          }
+          if (vm.preview === preview) file.url = $window.URL.createObjectURL(blob);
+        }).catch((error) => {
+          if (!api.hasSession()) throw error;
+          file.error = error.message;
+        });
+    }), $q.resolve());
+  });
+  vm.downloadPreview = (file) => {
     const link = $window.document.createElement('a');
-    link.href = vm.preview.url;
-    link.download = vm.preview.piece.plik.nazwa;
+    link.href = file.url;
+    link.download = file.filename;
     link.click();
   };
 

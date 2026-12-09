@@ -55,18 +55,19 @@ test('odrzucony refresh kończy sesję bez ponowienia chronionego żądania', as
   assert.equal(calls.length, 4);
 });
 
-test('przesyła formularz z plikiem i pobiera plik z autoryzacją', async () => {
+test('przesyła formularz z obrazem i filmem oraz pobiera załącznik z autoryzacją', async () => {
   const data = new FormData();
-  data.set('typ', 'obrazkowy');
+  data.set('nazwa', 'Przykładowe załączniki');
   const file = new Blob(['image bytes'], { type: 'image/png' });
-  data.set('plik', file, 'obraz.png');
+  data.set('obraz', file, 'obraz.png');
+  data.set('film', new Blob(['video bytes'], { type: 'video/mp4' }), 'film.mp4');
   const { api, calls } = mockApi(...session, { id: '1' }, file);
 
   await api.login(credentials);
   assert.deepEqual(await api.request('POST', '/pieces', { data }), { id: '1' });
   assert.equal(calls[2].data, data);
   assert.deepEqual(calls[2].headers, { Authorization: 'Bearer access-1', 'Content-Type': undefined });
-  assert.equal(await api.request('GET', '/pieces/1/file', { responseType: 'blob' }), file);
+  assert.equal(await api.request('GET', '/pieces/1/file/obraz', { responseType: 'blob' }), file);
   assert.equal(calls[3].responseType, 'blob');
   assert.equal(calls[3].headers.Authorization, 'Bearer access-1');
 });

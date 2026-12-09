@@ -35,11 +35,13 @@ plików statycznych host musi także przekazywać `/api` do backendu.
 - Logowanie, profil i wylogowanie przez `/api/auth`. Tokeny pozostają wyłącznie
   w pamięci strony; jej przeładowanie wymaga ponownego logowania. Po `401`
   klient próbuje odświeżyć sesję i ponowić żądanie raz.
-- Lista kawałków z paginacją i filtrami, dodawanie, edycja oraz dezaktywacja.
+- Lista kawałków z paginacją i filtrem aktywności, dodawanie, edycja oraz dezaktywacja.
   Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji (maks. 100 znaków).
-  Z listy **Typ** wybierz **Tekstowy**, **Obrazkowy** albo **Filmowy**. W zależności
-  od typu wpisz treść lub wybierz plik. W kolumnie **Akcje** wybierz **Podgląd**,
-  aby otworzyć lub pobrać plik kawałka.
+  Formularz zawsze pokazuje trzy osobne pola: **Treść lub opis**, **Obraz** i **Film**.
+  Możesz zapisać obraz i film razem, z opisem lub bez niego. Wystarczy też sam tekst
+  lub jeden załącznik. Każdy załącznik można podmienić albo usunąć niezależnie.
+  W kolumnie **Akcje** wybierz **Podgląd**, aby otworzyć zapisane załączniki
+  w jednym panelu. Możesz pobrać każdy plik osobno.
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
 - Administrator może dodatkowo przeglądać historię zmian kawałka oraz tworzyć
   i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.

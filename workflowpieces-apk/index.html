@@ -53,24 +53,23 @@
             <legend>{{ vm.pieceDraft.id ? 'Edytuj kawałek #' + vm.pieceDraft.id : 'Nowy kawałek' }}</legend>
             <label for="piece-name">Nazwa</label>
             <input id="piece-name" ng-model="vm.pieceDraft.nazwa" maxlength="100" required>
-            <label for="piece-type">Typ</label>
-            <select id="piece-type" ng-model="vm.pieceDraft.typ" ng-change="vm.pieceDraft.upload = null"
-                    ng-options="value as type.label for (value, type) in vm.pieceTypes" required></select>
-            <div ng-switch="vm.pieceDraft.typ">
-              <div ng-switch-when="tekstowy">
-                <label for="piece-text">Treść kawałka</label>
-                <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
-                          rows="6" spellcheck="false" required></textarea>
-              </div>
-              <div ng-switch-default>
-                <label for="piece-file">{{ vm.pieceDraft.typ === 'obrazkowy' ? 'Plik obrazu' : 'Plik filmu' }}</label>
-                <input id="piece-file" type="file" piece-file ng-model="vm.pieceDraft.upload"
-                       ng-attr-accept="{{ vm.pieceTypes[vm.pieceDraft.typ].accept }}" ng-required="!vm.keepsPieceFile()">
-                <p class="muted" ng-if="vm.keepsPieceFile()">
-                  Obecny plik: {{ vm.pieceDraft.plik.nazwa }}. Wybierz inny plik, aby go podmienić.
-                </p>
-              </div>
+            <label for="piece-text">Treść lub opis</label>
+            <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
+                      rows="6" spellcheck="false" aria-describedby="piece-content-hint"
+                      ng-required="vm.needsPieceText(vm.pieceDraft)"></textarea>
+            <div ng-repeat="slot in vm.mediaSlots track by slot.name">
+              <label ng-attr-for="piece-{{ slot.name }}" ng-bind="slot.label"></label>
+              <input ng-attr-id="piece-{{ slot.name }}" type="file" piece-file ng-model="vm.pieceDraft.uploads[slot.name]"
+                     ng-change="vm.pieceDraft.removals[slot.name] = false" ng-attr-accept="{{ slot.mimes.join(',') }}"
+                     aria-describedby="piece-content-hint">
+              <p class="muted" ng-if="vm.pieceDraft.pliki[slot.name]">
+                Obecny plik: {{ vm.pieceDraft.pliki[slot.name].nazwa }}. Wybierz nowy plik, aby go podmienić.
+              </p>
+              <label class="check" ng-if="vm.pieceDraft.pliki[slot.name] && !vm.pieceDraft.uploads[slot.name]">
+                <input type="checkbox" ng-model="vm.pieceDraft.removals[slot.name]"> Usuń plik: {{ slot.label }}
+              </label>
             </div>
+            <p id="piece-content-hint" class="muted">Wpisz treść lub dołącz co najmniej jeden plik. Obraz i film można zapisać razem.</p>
             <label class="check"><input type="checkbox" ng-model="vm.pieceDraft.aktywny"> Aktywny</label>
             <div class="actions">
               <button type="submit" ng-disabled="pieceForm.$invalid">Zapisz kawałek</button>
@@ -80,13 +79,6 @@
         </form>
 
         <form class="panel filters" ng-submit="vm.filterPieces()">
-          <div>
-            <label for="filter-type">Filtr typu</label>
-            <select id="filter-type" ng-model="vm.filters.typ" ng-disabled="vm.busy"
-                    ng-options="value as type.label for (value, type) in vm.pieceTypes">
-              <option value="">Wszystkie typy</option>
-            </select>
-          </div>
           <div>
             <label for="filter-active">Status</label>
             <select id="filter-active" ng-model="vm.filters.aktywny" ng-disabled="vm.busy">
@@ -101,17 +93,22 @@
         <div class="panel" ng-if="vm.preview">
           <div class="section-header">
             <h2 ng-bind="vm.preview.piece.nazwa"></h2>
-            <div class="actions">
-              <button type="button" class="secondary" ng-click="vm.downloadPreview()">Pobierz plik</button>
-              <button type="button" class="secondary" ng-click="vm.closePreview()">Zamknij podgląd</button>
-            </div>
+            <button type="button" class="secondary" ng-click="vm.closePreview()">Zamknij podgląd</button>
           </div>
-          <p class="alert" role="alert" ng-if="vm.preview.failed">Nie można otworzyć podglądu. Możesz pobrać plik.</p>
-          <img class="media-preview" ng-if="!vm.preview.failed && vm.preview.piece.typ === 'obrazkowy'"
-               ng-src="{{ vm.preview.url }}" alt="{{ vm.preview.piece.nazwa }}" ng-on-error="vm.preview.failed = true">
-          <video class="media-preview" ng-if="!vm.preview.failed && vm.preview.piece.typ === 'filmowy'"
-                 ng-src="{{ vm.preview.url }}" ng-on-error="vm.preview.failed = true"
-                 controls aria-label="{{ vm.preview.piece.nazwa }}"></video>
+          <div ng-repeat="file in vm.preview.files track by file.slot.name">
+            <h3 ng-bind="file.slot.label"></h3>
+            <p class="muted" ng-if="!file.url && !file.error">Pobieranie pliku…</p>
+            <p class="alert" role="alert" ng-if="file.error" ng-bind="file.error"></p>
+            <p class="alert" role="alert" ng-if="file.failed">Nie można otworzyć podglądu. Możesz pobrać plik.</p>
+            <img class="media-preview" ng-if="file.url && !file.failed && file.slot.name === 'obraz'"
+                 ng-src="{{ file.url }}" alt="{{ vm.preview.piece.nazwa }}" ng-on-error="file.failed = true">
+            <video class="media-preview" ng-if="file.url && !file.failed && file.slot.name === 'film'"
+                   ng-src="{{ file.url }}" ng-on-error="file.failed = true"
+                   controls aria-label="{{ vm.preview.piece.nazwa }}"></video>
+            <button type="button" class="secondary" ng-if="file.url" ng-click="vm.downloadPreview(file)">
+              Pobierz: {{ file.filename }}
+            </button>
+          </div>
         </div>
 
         <div class="panel" ng-if="vm.history">
@@ -132,7 +129,7 @@
             <table>
               <thead>
                 <tr>
-                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Typ</th>
+                  <th scope="col">ID</th><th scope="col">Nazwa</th>
                   <th scope="col">Zmodyfikowano</th>
                   <th scope="col">Status</th><th scope="col">Akcje</th>
                 </tr>
@@ -141,11 +138,10 @@
                 <tr ng-repeat="piece in vm.pieces.data track by piece.id">
                   <td>{{ piece.id }}</td>
                   <td>{{ piece.nazwa }}</td>
-                  <td>{{ vm.pieceTypes[piece.typ].label }}</td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
                   <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>
                   <td class="actions">
-                    <button type="button" class="secondary" ng-if="piece.plik"
+                    <button type="button" class="secondary" ng-if="piece.pliki.obraz || piece.pliki.film"
                             ng-click="vm.previewPiece(piece)" ng-disabled="vm.busy">Podgląd</button>
                     <button type="button" class="secondary" ng-click="vm.editPiece(piece.id)"
                             ng-disabled="vm.busy || vm.pieceDraft">Edytuj</button>

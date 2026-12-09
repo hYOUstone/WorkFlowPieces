@@ -13,42 +13,42 @@ CREATE TABLE IF NOT EXISTS pieces (
  id BIGSERIAL PRIMARY KEY,
  nazwa VARCHAR(100) NOT NULL,
  kawalek TEXT,
- typ VARCHAR(100) NOT NULL,
  data_modyfikacji TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  uzytkownik_modyfikujacy BIGINT NOT NULL REFERENCES users(id),
  aktywny BOOLEAN NOT NULL DEFAULT TRUE
 );
 
--- Aktualizacja baz sprzed wprowadzenia nazw i plików kawałków.
+-- Aktualizacja starszej bazy bez zmiany treści i powiązań z plikami.
 ALTER TABLE pieces
  ADD COLUMN IF NOT EXISTS nazwa VARCHAR(100),
- ALTER COLUMN kawalek DROP NOT NULL;
+ ALTER COLUMN kawalek DROP NOT NULL,
+ DROP COLUMN IF EXISTS typ;
 UPDATE pieces SET nazwa = 'Kawałek #' || id WHERE nazwa IS NULL;
 ALTER TABLE pieces ALTER COLUMN nazwa SET NOT NULL;
 
-DO $piece_types$
-BEGIN
- IF NOT EXISTS (
-  SELECT 1 FROM pg_catalog.pg_constraint
-  WHERE conrelid = 'pieces'::regclass AND conname = 'pieces_content_check'
- ) THEN
-  UPDATE pieces SET typ = 'tekstowy' WHERE kawalek IS NOT NULL AND typ <> 'tekstowy';
-  ALTER TABLE pieces ADD CONSTRAINT pieces_content_check CHECK (
-   (typ = 'tekstowy' AND kawalek IS NOT NULL) OR
-   (typ IN ('obrazkowy', 'filmowy') AND kawalek IS NULL)
-  );
- END IF;
-END;
-$piece_types$;
-
-CREATE INDEX IF NOT EXISTS pieces_type_idx ON pieces(typ);
 CREATE INDEX IF NOT EXISTS pieces_active_idx ON pieces(aktywny);
 CREATE TABLE IF NOT EXISTS files (
- piece_id BIGINT PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,
+ piece_id BIGINT NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
  path TEXT NOT NULL UNIQUE,
  nazwa TEXT NOT NULL,
  mime_type TEXT NOT NULL
 );
+
+ALTER TABLE files ADD COLUMN IF NOT EXISTS rodzaj TEXT GENERATED ALWAYS AS (
+ CASE split_part(mime_type, '/', 1) WHEN 'image' THEN 'obraz' WHEN 'video' THEN 'film' END
+) STORED;
+DO $files_primary_key$
+BEGIN
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_constraint
+  WHERE conrelid = 'files'::regclass AND conname = 'files_piece_rodzaj_pkey'
+ ) THEN
+  ALTER TABLE files DROP CONSTRAINT IF EXISTS files_pkey,
+   ADD CONSTRAINT files_piece_rodzaj_pkey PRIMARY KEY (piece_id, rodzaj);
+ END IF;
+END;
+$files_primary_key$;
+
 CREATE TABLE IF NOT EXISTS refresh_tokens (
  id BIGSERIAL PRIMARY KEY,
  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

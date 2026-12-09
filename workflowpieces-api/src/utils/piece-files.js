@@ -9,30 +9,31 @@ export const uploadDirectory=resolve(process.env.UPLOAD_DIR||fileURLToPath(new U
 const incomingDirectory=join(uploadDirectory,'.incoming');
 mkdirSync(incomingDirectory,{recursive:true,mode:0o700});
 
+const allowedTypes={
+ obraz:new Set(['image/jpeg','image/png','image/apng','image/gif','image/webp']),
+ film:new Set(['video/mp4','video/webm'])
+};
+export const pieceFileKinds=Object.keys(allowedTypes);
+
 const receive=multer({
  dest:incomingDirectory,
  defParamCharset:'utf8',
- limits:{fileSize:100*1024*1024,files:1,fields:4,parts:5,fieldSize:256*1024,fieldNestingDepth:0}
-}).single('plik');
+ limits:{fileSize:100*1024*1024,files:2,fields:5,parts:8,fieldSize:256*1024,fieldNestingDepth:0}
+}).fields(pieceFileKinds.map(name=>({name,maxCount:1})));
 
-export function receivePieceFile(req,res,next){
+export function receivePieceFiles(req,res,next){
  receive(req,res,(error)=>{
   if(!error)return next();
   if(error.storageErrors?.length)console.error('Nie udało się posprzątać przerwanego uploadu:',error.storageErrors);
   if(error.code==='LIMIT_FILE_SIZE')return res.status(413).json({error:'Plik może mieć maksymalnie 100 MiB.'});
   if(error instanceof multer.MulterError || ['Multipart: Boundary not found','Malformed part header','Unexpected end of form'].includes(error.message)){
-   return res.status(400).json({error:'Nieprawidłowy formularz. Można przesłać jeden plik w polu plik.'});
+   return res.status(400).json({error:'Nieprawidłowy formularz. Można przesłać jeden obraz i jeden film.'});
   }
   next(error);
  });
 }
 
-const allowedTypes={
- obrazkowy:new Set(['image/jpeg','image/png','image/apng','image/gif','image/webp']),
- filmowy:new Set(['video/mp4','video/webm'])
-};
-
-export async function storePieceFile(upload,typ){
+export async function storePieceFile(upload){
  const handle=await open(upload.path,'r');
  const sample=Buffer.alloc(Math.min(upload.size,64*1024));
  let bytesRead;
@@ -42,7 +43,7 @@ export async function storePieceFile(upload,typ){
   await handle.close();
  }
  const detected=await fileTypeFromBuffer(sample.subarray(0,bytesRead));
- if(!allowedTypes[typ].has(detected?.mime))return null;
+ if(!allowedTypes[upload.fieldname].has(detected?.mime))return null;
 
  const path=`${upload.filename}.${detected.ext}`;
  const destination=join(uploadDirectory,path);
