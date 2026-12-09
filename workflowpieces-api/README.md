@@ -16,29 +16,20 @@ Schemat SQL uruchamia się automatycznie tylko przy **pierwszym** utworzeniu wol
 
 ## Pierwszy administrator z SQL
 
-Na istniejącej bazie `workflowpieces` otwórz nowy edytor SQL w DBeaverze. Wklej poniższy skrypt, ustaw adres e-mail i zastąp komentarz pełnym blokiem `DO $bootstrap_admin$ … $bootstrap_admin$;` z końca [schema.sql](./sql/schema.sql).
+W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Jeśli baza już istnieje, otwórz aktualny [schema.sql](./sql/schema.sql) i wykonaj cały plik jako skrypt (`Alt+X`), aby zarejestrować funkcję. Nie trzeba usuwać wolumenu.
+
+W nowym edytorze SQL dla tego samego połączenia wykonaj poniższe zapytanie (`Ctrl+Enter`):
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-SET LOCAL workflowpieces.bootstrap_admin_email = 'admin@example.com';
-
-WITH dane AS (SELECT CAST(:haslo_administratora AS text) AS haslo)
-SELECT set_config(
-  'workflowpieces.bootstrap_admin_hash',
-  CASE WHEN char_length(haslo) >= 12 AND octet_length(haslo) <= 72
-       THEN crypt(haslo, gen_salt('bf', 12))
-       ELSE 'invalid'
-  END,
-  true
-) <> 'invalid' AS ustawiono_hash
-FROM dane;
-
--- Wklej tutaj blok DO $bootstrap_admin$ ze schematu.
+SELECT workflowpieces_create_first_admin(
+  CAST(:email_administratora AS text),
+  CAST(:haslo_administratora AS text)
+) AS wynik;
 ```
 
-W preferencjach wykonania skryptów DBeavera ustaw **Commit type → At script end** i **Error handling → Stop + rollback**, żeby całość działała w jednej transakcji. Uruchom skrypt przez `Alt+X` i podaj nowe hasło w oknie parametrów (min. 12 znaków, maks. 72 bajty). Nie wpisuj hasła do zapisywanego pliku. `pgcrypto` tworzy hash bcrypt zgodny z API.
+W oknie parametrów podaj e-mail i hasło (min. 12 znaków, maks. 72 bajty). Nie zapisuj hasła w pliku SQL. Funkcja używa `pgcrypto`, aby zapisać tylko hash bcrypt. Jeśli automatyczne zatwierdzanie jest wyłączone, po wykonaniu skryptu i po utworzeniu konta zatwierdź zmiany przyciskiem **Commit**.
 
-Blok tworzy aktywne konto z loginem `admin`, tylko gdy nie ma jeszcze konta z rolą `admin`. Bez jawnego podania e-maila i hasha schemat nie tworzy domyślnego konta. Po utworzeniu konta do aplikacji logujesz się **adresem e-mail** i podanym hasłem.
+Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego konta `admin` albo o tym, że administrator już istnieje. Po utworzeniu konta zaloguj się do aplikacji **adresem e-mail** i podanym hasłem.
 
 ## Endpointy
 

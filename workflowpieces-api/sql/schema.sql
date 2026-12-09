@@ -35,31 +35,30 @@ CREATE TABLE IF NOT EXISTS piece_history (
  previous_value JSONB
 );
 
-DO $bootstrap_admin$
+CREATE OR REPLACE FUNCTION workflowpieces_create_first_admin(email_input text, password_input text)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER
+AS $bootstrap_admin$
 DECLARE
- admin_email text := NULLIF(lower(btrim(current_setting('workflowpieces.bootstrap_admin_email', true))), '');
- admin_hash text := NULLIF(current_setting('workflowpieces.bootstrap_admin_hash', true), '');
+ admin_email text := lower(btrim(email_input));
 BEGIN
- IF admin_email IS NULL AND admin_hash IS NULL THEN
-  RETURN;
- END IF;
-
  IF admin_email IS NULL OR char_length(admin_email) > 254
     OR admin_email !~ '^(?![.])(?!.*[.][.])[a-z0-9_''+.-]*[a-z0-9_+-]@([a-z0-9][a-z0-9-]*[.])+[a-z]{2,}$' THEN
   RAISE EXCEPTION 'Bootstrap administratora: podaj poprawny adres e-mail.';
  END IF;
- IF admin_hash IS NULL OR admin_hash !~ '^[$]2[ab][$]12[$][./A-Za-z0-9]{53}$' THEN
-  RAISE EXCEPTION 'Bootstrap administratora: wymagany hash bcrypt z kosztem 12.';
+ IF password_input IS NULL OR char_length(password_input) < 12 OR octet_length(password_input) > 72 THEN
+  RAISE EXCEPTION 'Bootstrap administratora: haslo musi miec co najmniej 12 znakow i maksymalnie 72 bajty.';
  END IF;
 
  LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;
  IF EXISTS (SELECT 1 FROM users WHERE role = 'admin') THEN
-  RAISE NOTICE 'Konto administratora istnieje. Pomijam bootstrap.';
-  RETURN;
+  RETURN 'Konto administratora istnieje. Nie zmieniono kont.';
  END IF;
 
+ CREATE EXTENSION IF NOT EXISTS pgcrypto;
  INSERT INTO users (username, email, password_hash, role)
- VALUES ('admin', admin_email, admin_hash, 'admin');
- RAISE NOTICE 'Utworzono pierwszego administratora.';
+ VALUES ('admin', admin_email, crypt(password_input, gen_salt('bf', 12)), 'admin');
+ RETURN 'Utworzono pierwszego administratora.';
 END;
 $bootstrap_admin$;
+
+REVOKE EXECUTE ON FUNCTION workflowpieces_create_first_admin(text, text) FROM PUBLIC;
