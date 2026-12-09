@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import express from 'express';
+import pg from 'pg';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB48dS8gAAAABJRU5ErkJggg==', 'base64');
@@ -36,7 +37,8 @@ test('kawałki w API i PostgreSQL', {
   });
   await query(`CREATE SCHEMA ${schema}`);
   createdSchema = true;
-  await query(await readFile(new URL('../sql/schema.sql', import.meta.url), 'utf8'));
+  const script = await readFile(new URL('../sql/schema.sql', import.meta.url), 'utf8');
+  await query(script);
   const { rows: [user] } = await query(
     'INSERT INTO users(username,email,password_hash,role) VALUES($1,$2,$3,$4) RETURNING id,role',
     ['tester', 'tester@example.test', 'unused', 'admin'],
@@ -102,6 +104,49 @@ test('kawałki w API i PostgreSQL', {
     assert.equal(saved.data.kawalek, 'SELECT 2');
     const history = await request('GET', `${path}/history`);
     assert.ok(history.data.some((entry) => entry.previous_value.nazwa === nazwa));
+  });
+
+  await t.test('schema.sql aktualizuje starszą bazę i zachowuje pliki przy ponownym wdrożeniu', async (t) => {
+    const schema = `pieces_legacy_${randomBytes(8).toString('hex')}`;
+    const url = new URL(databaseUrl);
+    url.searchParams.set('options', `-csearch_path=${schema}`);
+    const client = new pg.Client({ connectionString: url.href });
+    await client.connect();
+    t.after(async () => {
+      try {
+        await client.query(`ROLLBACK; DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      } finally {
+        await client.end();
+      }
+    });
+
+    await client.query(`CREATE SCHEMA ${schema}`);
+    await client.query(script);
+    await client.query(`
+      DROP TABLE files;
+      ALTER TABLE pieces DROP CONSTRAINT pieces_content_check, DROP COLUMN nazwa, ALTER COLUMN kawalek SET NOT NULL;
+      INSERT INTO users(username,email,password_hash) VALUES ('tester','tester@example.test','unused');
+      INSERT INTO pieces(kawalek,typ,uzytkownik_modyfikujacy) VALUES
+        ('SELECT 1','sql',1), ('Poprzednia treść','filmowy',1);
+    `);
+
+    await client.query(script);
+    const { rows } = await client.query('SELECT id,nazwa,kawalek,typ FROM pieces ORDER BY id');
+    assert.deepEqual(rows, [
+      { id: '1', nazwa: 'Kawałek #1', kawalek: 'SELECT 1', typ: 'tekstowy' },
+      { id: '2', nazwa: 'Kawałek #2', kawalek: 'Poprzednia treść', typ: 'tekstowy' },
+    ]);
+    await client.query(`
+      UPDATE pieces SET nazwa='Własna nazwa' WHERE id=1;
+      INSERT INTO pieces(nazwa,typ,uzytkownik_modyfikujacy) VALUES ('Film','filmowy',1);
+      INSERT INTO files(piece_id,path,nazwa,mime_type) SELECT id,'film.mp4','Film.mp4','video/mp4' FROM pieces WHERE nazwa='Film';
+    `);
+
+    await client.query(script);
+    assert.equal((await client.query('SELECT nazwa FROM pieces WHERE id=1')).rows[0].nazwa, 'Własna nazwa');
+    assert.deepEqual((await client.query('SELECT p.typ,f.path FROM pieces p JOIN files f ON f.piece_id=p.id')).rows, [
+      { typ: 'filmowy', path: 'film.mp4' },
+    ]);
   });
 
   await t.test('wymaga właściwego pliku dla typu i sprząta po odrzuceniu', async () => {
