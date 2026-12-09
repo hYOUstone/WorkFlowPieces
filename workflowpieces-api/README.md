@@ -14,6 +14,20 @@ Serwer Node.js + Express + PostgreSQL. Node.js >=20.
 
 Schemat SQL uruchamia się automatycznie tylko przy **pierwszym** utworzeniu wolumenu PostgreSQL. Przy istniejącej bazie wykonaj migrację SQL ręcznie. Nie uruchamiaj `docker compose down -v`, jeśli chcesz zachować dane.
 
+Test integracyjny (`npm test`) wymaga adresu osobnej bazy w `TEST_DATABASE_URL`. Test tworzy w niej tymczasowy schemat, a bez tej zmiennej jest pomijany.
+
+### Starsza baza bez kolumny `pieces.nazwa`
+
+Jeśli tabela `pieces` nie ma jeszcze kolumny `nazwa`, wykonaj poniższą migrację przed uruchomieniem nowej wersji API. Istniejące kawałki otrzymają nazwy `Kawałek #ID`, które można zmienić w edycji.
+
+```sql
+BEGIN;
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS nazwa VARCHAR(100);
+UPDATE pieces SET nazwa = 'Kawałek #' || id WHERE nazwa IS NULL;
+ALTER TABLE pieces ALTER COLUMN nazwa SET NOT NULL;
+COMMIT;
+```
+
 ## Pierwszy administrator z SQL
 
 W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Jeśli baza już istnieje, otwórz aktualny [schema.sql](./sql/schema.sql) i wykonaj cały plik jako skrypt (`Alt+X`), aby zarejestrować funkcję. Nie trzeba usuwać wolumenu.
@@ -52,10 +66,13 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 
 ### Przykładowe żądania
 
+Przy tworzeniu kawałka `nazwa` jest wymagana (od 1 do 100 znaków po usunięciu skrajnych spacji). `PATCH` lub `PUT` może zmienić samą nazwę; pominięcie pola zachowuje dotychczasową wartość.
+
 ```bash
 curl -X POST http://localhost:3000/api/users -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"username":"tester","email":"tester@example.com","password":"SilneHaslo123!","role":"user"}'
 curl -X POST http://localhost:3000/api/auth/login -H 'Content-Type: application/json' -d '{"email":"tester@example.com","password":"SilneHaslo123!"}'
-curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"kawalek":"console.log(1)","typ":"javascript","aktywny":true}'
+curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","typ":"javascript","aktywny":true}'
+curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Log diagnostyczny"}'
 ```
 
 ### Ważne

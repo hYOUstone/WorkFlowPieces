@@ -36,6 +36,7 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   w pamięci strony; jej przeładowanie wymaga ponownego logowania. Po `401`
   klient próbuje odświeżyć sesję i ponowić żądanie raz.
 - Lista kawałków z paginacją i filtrami, dodawanie, edycja oraz dezaktywacja.
+  Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji (maks. 100 znaków).
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
 - Administrator może dodatkowo przeglądać historię zmian kawałka oraz tworzyć
   i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.

@@ -91,14 +91,14 @@ function AppController(api, $q, $window) {
     return loadPieces(page);
   });
 
-  vm.newPiece = () => { vm.pieceDraft = { kawalek: '', typ: '', aktywny: true }; };
+  vm.newPiece = () => { vm.pieceDraft = { nazwa: '', kawalek: '', typ: '', aktywny: true }; };
   vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then((piece) => {
     vm.pieceDraft = piece;
   }));
   vm.savePiece = () => run(() => {
-    const { id, kawalek, typ, aktywny } = vm.pieceDraft;
+    const { id, nazwa, kawalek, typ, aktywny } = vm.pieceDraft;
     return api.request(id ? 'PATCH' : 'POST', id ? piecePath(id) : '/pieces', {
-      data: { kawalek, typ, aktywny }
+      data: { nazwa, kawalek, typ, aktywny }
     }).then(() => {
       vm.pieceDraft = null;
       if (vm.history?.id === id) vm.history = null;

@@ -51,6 +51,8 @@
         <form class="panel" name="pieceForm" ng-if="vm.pieceDraft" ng-submit="vm.savePiece()">
           <fieldset ng-disabled="vm.busy">
             <legend>{{ vm.pieceDraft.id ? 'Edytuj kawałek #' + vm.pieceDraft.id : 'Nowy kawałek' }}</legend>
+            <label for="piece-name">Nazwa</label>
+            <input id="piece-name" ng-model="vm.pieceDraft.nazwa" maxlength="100" required>
             <label for="piece-type">Typ</label>
             <input id="piece-type" ng-model="vm.pieceDraft.typ" maxlength="100" placeholder="np. javascript" required>
             <label for="piece-text">Treść kawałka</label>
@@ -98,7 +100,7 @@
             <table>
               <thead>
                 <tr>
-                  <th scope="col">ID</th><th scope="col">Kawałek</th><th scope="col">Typ</th>
+                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Kawałek</th><th scope="col">Typ</th>
                   <th scope="col">Zmodyfikowano</th><th scope="col">Użytkownik</th>
                   <th scope="col">Status</th><th scope="col">Akcje</th>
                 </tr>
@@ -106,6 +108,7 @@
               <tbody>
                 <tr ng-repeat="piece in vm.pieces.data track by piece.id">
                   <td>{{ piece.id }}</td>
+                  <td>{{ piece.nazwa }}</td>
                   <td><pre class="excerpt" ng-bind="piece.kawalek | limitTo:160"></pre></td>
                   <td>{{ piece.typ }}</td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
