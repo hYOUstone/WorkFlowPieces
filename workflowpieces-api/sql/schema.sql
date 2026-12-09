@@ -62,3 +62,9 @@ END;
 $bootstrap_admin$;
 
 REVOKE EXECUTE ON FUNCTION workflowpieces_create_first_admin(text, text) FROM PUBLIC;
+
+-- Wprowadzanie admina
+-- SELECT workflowpieces_create_first_admin(
+--   'mtomaszewski@szpital.siedlce.pl',
+--   CAST(:haslo AS text)
+-- ) AS wynik;
