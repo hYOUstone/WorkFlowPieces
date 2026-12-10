@@ -12,6 +12,16 @@ Serwer Node.js + Express + PostgreSQL. Node.js >=20.
 6. Utwórz pierwszego administratora [z SQL](#pierwszy-administrator-z-sql) lub poleceniem `npm run create-admin -- LOGIN EMAIL HASLO`.
 7. Test: `curl http://localhost:3000/api/health`
 
+Na serwerze uruchom API z tego katalogu na wolnym porcie, np. `3002`:
+
+```bash
+PORT=3002 npm start
+```
+
+`PORT` z polecenia ma pierwszeństwo przed wartością w `.env`. Tego samego portu
+użyj w żądaniach (np. `curl http://localhost:3002/api/health`) i w konfiguracji
+reverse proxy, jeśli z niego korzystasz.
+
 Plik [schema.sql](./sql/schema.sql) zarówno inicjalizuje pustą bazę aplikacji, jak i aktualizuje istniejący schemat. Docker Compose wykonuje go automatycznie tylko przy **pierwszym** utworzeniu wolumenu PostgreSQL.
 
 Testy integracyjne (`npm test`) wymagają adresu osobnej bazy w `TEST_DATABASE_URL`. Używają tymczasowego schematu i katalogu plików. Bez tej zmiennej są pomijane.

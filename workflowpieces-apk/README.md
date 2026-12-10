@@ -8,7 +8,7 @@ nie do wdrożenia produkcyjnego.
 
 Wymagany Node.js 20 lub 22+. Najpierw uruchom PostgreSQL i backend z katalogu
 [workflowpieces-api](../workflowpieces-api). Domyślnie klient łączy się z backendem
-na porcie `3001` (`PORT=3001 npm run dev` w katalogu backendu).
+na porcie `3000`.
 
 W katalogu klienta:
 
@@ -18,10 +18,10 @@ npm run dev
 ```
 
 Otwórz <http://localhost:4200> i zaloguj się e-mailem oraz hasłem konta
-utworzonego w API. Jeśli API działa na innym porcie, np. `3000`, uruchom klienta tak:
+utworzonego w API. Jeśli API działa na innym porcie, np. `3002`, uruchom klienta tak:
 
 ```bash
-API_PROXY_TARGET=http://127.0.0.1:3000 npm run dev
+API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev
 ```
 
 Vite przekazuje żądania `/api` do backendu, więc klient nie potrzebuje danych
