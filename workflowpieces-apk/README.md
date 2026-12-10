@@ -10,17 +10,17 @@ Wymagany Node.js 20 lub 22+. Najpierw uruchom PostgreSQL i backend z katalogu
 [workflowpieces-api](../workflowpieces-api). Domyślnie klient łączy się z backendem
 na porcie `3000`.
 
+W katalogu API:
+```bash
+docker compose up -d
+npm ci
+PORT=3002 npm start
+```
+
 W katalogu klienta:
 
 ```bash
 npm ci
-npm run dev
-```
-
-Otwórz <http://localhost:4200> i zaloguj się e-mailem oraz hasłem konta
-utworzonego w API. Jeśli API działa na innym porcie, np. `3002`, uruchom klienta tak:
-
-```bash
 API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev
 ```
 
