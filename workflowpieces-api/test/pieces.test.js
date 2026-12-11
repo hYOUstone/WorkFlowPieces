@@ -419,4 +419,45 @@ test('kawałki w API i PostgreSQL', {
     assert.equal((await request('GET', `/${id}`)).status, 404);
     await assert.rejects(readFile(join(uploads, pliki.film.path)), { code: 'ENOENT' });
   });
+
+  await t.test('filtruje kawałki po kategorii, fragmencie nazwy i statusie przed paginacją', async () => {
+    const otherCategoryId = '9007199254740993';
+    await query('INSERT INTO categories(id,nazwa) VALUES($1,$2)', [otherCategoryId, 'Druga testowa']);
+    const { rows } = await query(`
+      INSERT INTO pieces(nazwa,kawalek,category_id,aktywny,uzytkownik_modyfikujacy) VALUES
+        ('A: ŻÓŁĆ 50%_', 'Opis', $1, true, $3),
+        ('B: żółć 50%_', 'Opis', $1, true, $3),
+        ('C: ŻÓŁĆ 50%_', 'Opis', $1, false, $3),
+        ('D: ŻÓŁĆ 50%_', 'Opis', $2, true, $3),
+        ('E: ŻÓŁĆ 50X', 'Opis', $1, true, $3)
+      RETURNING id
+    `, [category.id, otherCategoryId, user.id]);
+    const [first, second, inactive, other] = rows.map(({ id }) => id);
+
+    async function list(params) {
+      const { status, data } = await request('GET', `?${new URLSearchParams(params)}`);
+      assert.equal(status, 200, JSON.stringify(data));
+      return { ids: data.data.map(({ id }) => id), total: data.total, page: data.page };
+    }
+
+    assert.deepEqual(await list({ category_id: otherCategoryId, nazwa: '  ' }), { ids: [other], total: 1, page: 1 });
+    assert.deepEqual(await list({ nazwa: ' żółć 50%_ ' }), { ids: [other, inactive, second, first], total: 4, page: 1 });
+
+    const filters = { category_id: category.id, nazwa: 'żółć 50%_', aktywny: 'true', limit: '1' };
+    assert.deepEqual(await list(filters), { ids: [second], total: 2, page: 1 });
+    assert.deepEqual(await list({ ...filters, page: '2' }), { ids: [first], total: 2, page: 2 });
+  });
+
+  await t.test('odrzuca nieprawidłowe filtry kategorii i nazwy', async () => {
+    for (const path of [
+      '?category_id=9223372036854775808',
+      `?category_id=${category.id}&category_id=${category.id}`,
+      '?nazwa=abc&nazwa=def',
+      '?nazwa=%00',
+    ]) {
+      const response = await request('GET', path);
+      assert.equal(response.status, 400, path);
+      assert.equal(typeof response.data.error, 'string');
+    }
+  });
 });

@@ -109,17 +109,30 @@
           </fieldset>
         </form>
 
-        <form class="panel filters" ng-submit="vm.filterPieces()">
+        <div class="panel filters">
+          <div>
+            <label for="filter-name">Nazwa</label>
+            <input id="filter-name" type="search" ng-model="vm.filters.nazwa" placeholder="Fragment nazwy"
+                   ng-change="vm.filterPieces(true)" ng-disabled="vm.busy && !vm.filtering">
+          </div>
+          <div>
+            <label for="filter-category">Kategoria</label>
+            <select id="filter-category" ng-model="vm.filters.category_id" ng-change="vm.filterPieces()"
+                    ng-disabled="vm.busy && !vm.filtering"
+                    ng-options="category.id as category.nazwa for category in vm.categories">
+              <option value="">Wszystkie kategorie</option>
+            </select>
+          </div>
           <div>
             <label for="filter-active">Status</label>
-            <select id="filter-active" ng-model="vm.filters.aktywny" ng-disabled="vm.busy">
+            <select id="filter-active" ng-model="vm.filters.aktywny" ng-change="vm.filterPieces()"
+                    ng-disabled="vm.busy && !vm.filtering">
               <option value="">Wszystkie</option>
               <option value="true">Aktywne</option>
               <option value="false">Nieaktywne</option>
             </select>
           </div>
-          <button type="submit" class="secondary" ng-disabled="vm.busy">Filtruj</button>
-        </form>
+        </div>
 
         <div class="panel" ng-if="vm.preview">
           <div class="section-header">

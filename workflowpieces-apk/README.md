@@ -35,7 +35,9 @@ plików statycznych host musi także przekazywać `/api` do backendu.
 - Logowanie, profil i wylogowanie przez `/api/auth`. Tokeny pozostają wyłącznie
   w pamięci strony; jej przeładowanie wymaga ponownego logowania. Po `401`
   klient próbuje odświeżyć sesję i ponowić żądanie raz.
-- Lista kawałków z paginacją i filtrem aktywności, dodawanie, edycja oraz dezaktywacja.
+- Lista kawałków z paginacją, dodawanie, edycja oraz dezaktywacja.
+  Lista aktualizuje się automatycznie po zmianie kategorii, statusu lub wpisaniu
+  fragmentu nazwy (bez rozróżniania wielkości liter). Filtry można łączyć.
   Każdy kawałek wymaga wyboru kategorii z listy. Przed dodaniem pierwszego
   kawałka administrator musi utworzyć kategorię.
   Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji. Formularz pokazuje limit pobrany z bazy przez API i liczy znaki Unicode po usunięciu skrajnych białych znaków.

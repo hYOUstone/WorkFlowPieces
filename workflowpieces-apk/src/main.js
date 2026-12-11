@@ -3,7 +3,7 @@ import { createApi } from './api.js';
 import { prepareFilmUpload } from './film-upload.js';
 import './styles.css';
 
-function AppController(api, $q, $scope, $window) {
+function AppController(api, $q, $scope, $window, $timeout) {
   const vm = this;
   const pageSize = 20;
   const piecePath = (id) => `/pieces/${encodeURIComponent(id)}`;
@@ -12,6 +12,9 @@ function AppController(api, $q, $scope, $window) {
   const imageTypes = ['image/jpeg', 'image/png', 'image/apng', 'image/gif', 'image/webp'];
   const filmTypes = ['video/mp4', 'video/webm'];
   let appliedFilters;
+  let filterTimer;
+  let filterPending = false;
+  let filterRevision = 0;
   vm.imageAccept = imageTypes.join(',');
   vm.filmAccept = filmTypes.join(',');
   vm.maxPieceImages = 10;
@@ -33,8 +36,13 @@ function AppController(api, $q, $scope, $window) {
 
   function clearWorkspace() {
     vm.closePreview();
+    if (filterTimer) $timeout.cancel(filterTimer);
+    filterTimer = null;
+    filterPending = false;
+    filterRevision++;
+    vm.filtering = false;
     vm.view = 'pieces';
-    vm.filters = { aktywny: '' };
+    vm.filters = { aktywny: '', category_id: null, nazwa: '' };
     appliedFilters = {};
     vm.pieces = { data: [], page: 1, limit: pageSize, total: 0 };
     vm.pieceNamePattern = null;
@@ -60,13 +68,15 @@ function AppController(api, $q, $scope, $window) {
       vm.error = error.message;
     }).finally(() => {
       vm.busy = false;
+      if (filterPending && vm.profile && vm.view === 'pieces') applyPieceFilters();
     });
   }
 
-  function loadPieces(page = 1, filters = appliedFilters) {
+  function loadPieces(page = 1, filters = appliedFilters, isCurrent = () => true) {
     return api.request('GET', '/pieces', { params: { ...filters, page, limit: pageSize } }).then((result) => {
+      if (!isCurrent()) return;
       const lastPage = Math.max(1, Math.ceil(result.total / result.limit));
-      if (result.page > lastPage) return loadPieces(lastPage, filters);
+      if (result.page > lastPage) return loadPieces(lastPage, filters, isCurrent);
       if (!Number.isInteger(result.maxNameLength) || result.maxNameLength < 1) {
         throw new Error('API nie zwróciło prawidłowego limitu długości nazwy kawałka.');
       }
@@ -82,7 +92,15 @@ function AppController(api, $q, $scope, $window) {
   }
 
   function loadCategories() {
-    return api.request('GET', '/categories').then((categories) => { vm.categories = categories; });
+    return api.request('GET', '/categories').then((categories) => {
+      vm.categories = categories;
+      const hasCategory = (id) => categories.some((category) => category.id === id);
+      if (vm.filters.category_id && !hasCategory(vm.filters.category_id)) vm.filters.category_id = null;
+      if (appliedFilters.category_id && !hasCategory(appliedFilters.category_id)) {
+        delete appliedFilters.category_id;
+        if (vm.view === 'pieces') return loadPieces();
+      }
+    });
   }
 
   clearSession();
@@ -115,11 +133,38 @@ function AppController(api, $q, $scope, $window) {
     return loadPieces(vm.pieces.page).then(loadCategories);
   });
 
-  vm.filterPieces = () => run(() => {
-    const { aktywny } = vm.filters;
+  function applyPieceFilters() {
+    if (vm.busy || !filterPending || !vm.profile || vm.view !== 'pieces') return;
+    filterPending = false;
+    const { aktywny, category_id, nazwa } = vm.filters;
     const filters = aktywny ? { aktywny } : {};
-    return loadPieces(1, filters);
-  });
+    if (category_id) filters.category_id = category_id;
+    if (nazwa) filters.nazwa = nazwa;
+    const revision = filterRevision;
+    return run(() => {
+      vm.filtering = true;
+      return loadPieces(1, filters, () => revision === filterRevision).finally(() => {
+        vm.filtering = false;
+      });
+    });
+  }
+
+  vm.filterPieces = (debounce = false) => {
+    filterRevision++;
+    if (filterTimer) $timeout.cancel(filterTimer);
+    filterTimer = null;
+    if (debounce) {
+      filterPending = false;
+      filterTimer = $timeout(() => {
+        filterTimer = null;
+        filterPending = true;
+        applyPieceFilters();
+      }, 250);
+    } else {
+      filterPending = true;
+      applyPieceFilters();
+    }
+  };
 
   vm.pageTo = (page) => run(() => loadPieces(page));
 
@@ -322,7 +367,7 @@ function AppController(api, $q, $scope, $window) {
 const angular = window.angular;
 angular.module('workflowpieces', [])
   .factory('api', ['$http', '$q', createApi])
-  .controller('AppController', ['api', '$q', '$scope', '$window', AppController])
+  .controller('AppController', ['api', '$q', '$scope', '$window', '$timeout', AppController])
   .directive('pieceFile', () => ({
     require: 'ngModel',
     link(scope, element, attrs, model) {

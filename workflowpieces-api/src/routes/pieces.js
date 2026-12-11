@@ -34,6 +34,19 @@ router.get('/',async(req,res,next)=>{try{
  const page=Math.max(1,Math.min(100000,Number.parseInt(req.query.page)||1));const limit=Math.max(1,Math.min(100,Number.parseInt(req.query.limit)||20));
  const args=[];const filters=[];
  if(req.query.aktywny!==undefined){if(!['true','false'].includes(String(req.query.aktywny)))return res.status(400).json({error:'aktywny musi być true lub false'});args.push(req.query.aktywny==='true');filters.push(`p.aktywny=$${args.length}`);}
+ const {category_id,nazwa}=req.query;
+ if(category_id!==undefined){
+  if(!bigintId.safeParse(category_id).success)return res.status(400).json({error:'Nieprawidłowe ID kategorii.'});
+  args.push(category_id);filters.push(`p.category_id=$${args.length}`);
+ }
+ if(nazwa!==undefined){
+  if(typeof nazwa!=='string'||nazwa.includes('\0'))return res.status(400).json({error:'nazwa musi być pojedynczym tekstem bez znaków NUL.'});
+  const name=nazwa.trim();
+  if(name){
+   args.push(name);
+   filters.push(`strpos(lower(p.nazwa),lower($${args.length}))>0`);
+  }
+ }
  const where=filters.length?'WHERE '+filters.join(' AND '):'';
  const count=await query(`SELECT COUNT(*)::int AS total FROM pieces p ${where}`,args);
  const result=await query(`SELECT p.*,c.nazwa AS kategoria,${pieceFilesSql('p.id')} AS pliki,u.username AS modyfikujacy_login FROM pieces p JOIN users u ON u.id=p.uzytkownik_modyfikujacy JOIN categories c ON c.id=p.category_id ${where} ORDER BY p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,[...args,limit,(page-1)*limit]);

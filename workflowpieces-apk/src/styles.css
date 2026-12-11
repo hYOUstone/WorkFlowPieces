@@ -56,6 +56,7 @@ button:disabled { cursor: default; opacity: .6; }
 .login { max-width: 28rem; margin: 2rem auto; }
 .login button, .check { margin-top: 1rem; }
 .filters { align-items: end; }
+.filters > div { min-width: 0; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; font-weight: 700; font-size: 1.15rem; }
 .actions > button { margin: .25rem .2rem 0 0; }

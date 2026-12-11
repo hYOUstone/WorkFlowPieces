@@ -62,7 +62,7 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 | POST | /api/auth/refresh | Odświeżenie tokenów (rotacja) | refreshToken |
 | POST | /api/auth/logout | Unieważnienie refresh tokenu | refreshToken |
 | GET | /api/auth/me | Profil | Bearer JWT |
-| GET | /api/pieces?page=1&limit=20&aktywny=true | Lista | Bearer JWT |
+| GET | /api/pieces?page=1&limit=20&aktywny=true&category_id=1&nazwa=log | Lista | Bearer JWT |
 | GET | /api/pieces/:id | Szczegóły | Bearer JWT |
 | GET | /api/pieces/:id/file/:plikId | Pobranie konkretnego załącznika | Bearer JWT |
 | POST | /api/pieces | Utworzenie | Bearer JWT |
@@ -77,6 +77,8 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 Przy tworzeniu kawałka `nazwa` jest wymagana. Po usunięciu skrajnych białych znaków jej długość jest liczona w znakach Unicode i nie może przekraczać limitu kolumny `pieces.nazwa`. `GET /api/pieces` zwraca ten limit jako liczbę `maxNameLength` (254 w nowych bazach według [schema.sql](./sql/schema.sql)). `PATCH` lub `PUT` może zmienić samą nazwę; pominięcie pola zachowuje dotychczasową wartość.
 
 Administrator najpierw tworzy kategorię (`nazwa`, maks. 120 znaków). Kawałek musi mieć przypisane `category_id` istniejącej kategorii, przekazane jako identyfikator tekstowy; `PATCH`/`PUT` zachowuje je, jeśli pole jest pominięte. Lista kawałków zwraca także nazwę `kategoria`. Usunięcie kategorii przypisanej do jakiegokolwiek kawałka jest blokowane odpowiedzią `409`, również dla nieaktywnych kawałków.
+
+`GET /api/pieces` przyjmuje opcjonalne filtry `category_id` (identyfikator jednej kategorii), `nazwa` (fragment nazwy bez rozróżniania wielkości liter) i `aktywny` (`true` lub `false`). W `nazwa` skrajne białe znaki są pomijane, a pusty fragment nie zawęża wyników. Podane filtry muszą być spełnione jednocześnie; `total` liczy dopasowania przed paginacją.
 
 ```bash
 curl -X POST http://localhost:3000/api/users -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"username":"tester","email":"tester@example.com","password":"SilneHaslo123!","role":"user"}'
