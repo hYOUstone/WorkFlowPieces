@@ -10,6 +10,10 @@ Wymagany Node.js 20 lub 22+. Najpierw uruchom PostgreSQL i backend z katalogu
 [workflowpieces-api](../workflowpieces-api). Domyślnie klient łączy się z backendem
 na porcie `3000`.
 
+```bash
+/home/cinqu/PROJECTS/WorkFlowPieces
+```
+_____________________________________________________________________________
 W katalogu API:
 ```bash
 docker compose up -d
@@ -39,7 +43,7 @@ kill <PID>
 ```
 
 
-
+_____________________________________________________________________________
 W katalogu klienta:
 
 ```bash
@@ -62,6 +66,7 @@ i ubicia
 kill <PID>
 ```
 
+_____________________________________________________________________________
 Vite przekazuje żądania `/api` do backendu, więc klient nie potrzebuje danych
 logowania do PostgreSQL ani zmian w CORS. `npm test` sprawdza obsługę sesji.
 `npm run build` tworzy pliki statyczne w `dist/`; `npm run preview` pozwala
