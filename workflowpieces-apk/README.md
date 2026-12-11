@@ -36,6 +36,8 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   w pamięci strony; jej przeładowanie wymaga ponownego logowania. Po `401`
   klient próbuje odświeżyć sesję i ponowić żądanie raz.
 - Lista kawałków z paginacją i filtrem aktywności, dodawanie, edycja oraz dezaktywacja.
+  Każdy kawałek wymaga wyboru kategorii z listy. Przed dodaniem pierwszego
+  kawałka administrator musi utworzyć kategorię.
   Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji. Formularz pokazuje limit pobrany z bazy przez API i liczy znaki Unicode po usunięciu skrajnych białych znaków.
   Formularz pokazuje osobne pola **Treść lub opis**, **Obrazy** i **Film**.
   Do jednego kawałka możesz dodać do 10 obrazów i jeden film, z opisem lub bez
@@ -55,4 +57,6 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
 - Administrator może użyć ikony kosza w kolumnie **Akcje**, aby po potwierdzeniu
   trwale usunąć kawałek, jego załączniki i historię zmian. Może też tworzyć
-  i edytować konta użytkowników. Uprawnienia są sprawdzane przez API.
+  i edytować konta użytkowników oraz dodawać, edytować i usuwać kategorie
+  na karcie **Kategorie**. Kategorii przypisanej do kawałka nie można usunąć.
+  Uprawnienia są sprawdzane przez API.

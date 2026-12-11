@@ -9,24 +9,37 @@ CREATE TABLE IF NOT EXISTS users (
  active BOOLEAN NOT NULL DEFAULT TRUE,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS categories (
+ id BIGSERIAL PRIMARY KEY,
+ nazwa VARCHAR(120) NOT NULL UNIQUE CHECK (char_length(btrim(nazwa)) > 0)
+);
 CREATE TABLE IF NOT EXISTS pieces (
  id BIGSERIAL PRIMARY KEY,
  nazwa VARCHAR(254) NOT NULL,
  kawalek TEXT,
  data_modyfikacji TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  uzytkownik_modyfikujacy BIGINT NOT NULL REFERENCES users(id),
+ category_id BIGINT REFERENCES categories(id),
  aktywny BOOLEAN NOT NULL DEFAULT TRUE
 );
 
 -- Aktualizacja starszej bazy bez zmiany treści i powiązań z plikami.
 ALTER TABLE pieces
  ADD COLUMN IF NOT EXISTS nazwa VARCHAR(254),
+ ADD COLUMN IF NOT EXISTS category_id BIGINT REFERENCES categories(id),
  ALTER COLUMN kawalek DROP NOT NULL,
  DROP COLUMN IF EXISTS typ;
 UPDATE pieces SET nazwa = 'Kawałek #' || id WHERE nazwa IS NULL;
 ALTER TABLE pieces ALTER COLUMN nazwa SET NOT NULL;
+INSERT INTO categories(nazwa)
+ SELECT 'Bez kategorii' WHERE EXISTS (SELECT 1 FROM pieces WHERE category_id IS NULL)
+ ON CONFLICT (nazwa) DO NOTHING;
+UPDATE pieces SET category_id = (SELECT id FROM categories WHERE nazwa = 'Bez kategorii')
+ WHERE category_id IS NULL;
+ALTER TABLE pieces ALTER COLUMN category_id SET NOT NULL;
 
 CREATE INDEX IF NOT EXISTS pieces_active_idx ON pieces(aktywny);
+CREATE INDEX IF NOT EXISTS pieces_category_idx ON pieces(category_id);
 CREATE TABLE IF NOT EXISTS files (
  piece_id BIGINT NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
  path TEXT NOT NULL UNIQUE,

@@ -13,6 +13,8 @@
           <button type="button" class="secondary" ng-click="vm.openView('pieces')"
                   ng-disabled="vm.busy || vm.view === 'pieces'">Kawałki</button>
           <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
+                  ng-click="vm.openView('categories')" ng-disabled="vm.busy || vm.view === 'categories'">Kategorie</button>
+          <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
                   ng-click="vm.openView('users')" ng-disabled="vm.busy || vm.view === 'users'">Użytkownicy</button>
         </nav>
         <div class="session" ng-if="vm.profile">
@@ -59,6 +61,12 @@
             <p class="alert" role="alert" ng-if="pieceForm.pieceName.$error.pattern">
               Nazwa przekracza limit {{ vm.pieces.maxNameLength }} znaków.
             </p>
+            <label for="piece-category">Kategoria</label>
+            <select id="piece-category" ng-model="vm.pieceDraft.category_id"
+                    ng-options="category.id as category.nazwa for category in vm.categories" required>
+              <option value="">Wybierz kategorię</option>
+            </select>
+            <p class="muted" ng-if="!vm.categories.length">Brak kategorii. Poproś administratora o dodanie kategorii.</p>
             <label for="piece-text">Treść lub opis</label>
             <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
                       rows="6" spellcheck="false" aria-describedby="piece-content-hint"
@@ -177,7 +185,7 @@
             <table>
               <thead>
                 <tr>
-                  <th scope="col">ID</th><th scope="col">Nazwa</th>
+                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Kategoria</th>
                   <th scope="col">Zmodyfikowano</th>
                   <th scope="col">Status</th><th scope="col">Akcje</th>
                 </tr>
@@ -186,6 +194,7 @@
                 <tr ng-repeat="piece in vm.pieces.data track by piece.id">
                   <td>{{ piece.id }}</td>
                   <td>{{ piece.nazwa }}</td>
+                  <td>{{ piece.kategoria }}</td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
                   <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>
                   <td>
@@ -232,6 +241,43 @@
             <span>Strona {{ vm.pieces.page }} · Łącznie: {{ vm.pieces.total }}</span>
             <button type="button" class="secondary" ng-disabled="vm.busy || vm.pieces.page * vm.pieces.limit >= vm.pieces.total"
                     ng-click="vm.pageTo(vm.pieces.page + 1)">Następna</button>
+          </div>
+        </div>
+      </section>
+
+      <section ng-if="vm.profile.role === 'admin' && vm.view === 'categories'" aria-labelledby="categories-title">
+        <div class="section-header">
+          <h1 id="categories-title">Kategorie</h1>
+          <button type="button" ng-click="vm.newCategory()" ng-disabled="vm.busy || vm.categoryDraft">Dodaj kategorię</button>
+        </div>
+        <form class="panel" name="categoryForm" ng-if="vm.categoryDraft" ng-submit="categoryForm.$valid && vm.saveCategory()">
+          <fieldset ng-disabled="vm.busy">
+            <legend>{{ vm.categoryDraft.id ? 'Edytuj kategorię' : 'Nowa kategoria' }}</legend>
+            <label for="category-name">Nazwa</label>
+            <input id="category-name" ng-model="vm.categoryDraft.nazwa" maxlength="120" required>
+            <div class="actions">
+              <button type="submit" ng-disabled="categoryForm.$invalid">Zapisz kategorię</button>
+              <button type="button" class="secondary" ng-click="vm.categoryDraft = null">Anuluj</button>
+            </div>
+          </fieldset>
+        </form>
+        <div class="panel">
+          <p class="muted" ng-if="!vm.categories.length && !vm.busy">Brak kategorii do wyświetlenia.</p>
+          <div class="table-scroll" ng-if="vm.categories.length">
+            <table>
+              <thead><tr><th scope="col">Nazwa</th><th scope="col">Akcje</th></tr></thead>
+              <tbody>
+                <tr ng-repeat="category in vm.categories track by category.id">
+                  <td>{{ category.nazwa }}</td>
+                  <td>
+                    <button type="button" class="secondary" ng-click="vm.editCategory(category)"
+                            ng-disabled="vm.busy || vm.categoryDraft">Edytuj</button>
+                    <button type="button" class="secondary" ng-click="vm.deleteCategory(category)"
+                            ng-disabled="vm.busy || vm.categoryDraft">Usuń</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>

@@ -41,6 +41,8 @@ function AppController(api, $q, $scope, $window) {
     vm.pieceDraft = null;
     vm.users = [];
     vm.userDraft = null;
+    vm.categories = [];
+    vm.categoryDraft = null;
   }
 
   function clearSession() {
@@ -79,6 +81,10 @@ function AppController(api, $q, $scope, $window) {
     return api.request('GET', '/users').then((users) => { vm.users = users; });
   }
 
+  function loadCategories() {
+    return api.request('GET', '/categories').then((categories) => { vm.categories = categories; });
+  }
+
   clearSession();
 
   vm.login = () => run(() => {
@@ -86,7 +92,7 @@ function AppController(api, $q, $scope, $window) {
     vm.credentials.password = '';
     return api.login(credentials).then((profile) => {
       vm.profile = profile;
-      return loadPieces();
+      return loadPieces().then(loadCategories);
     });
   });
 
@@ -104,7 +110,9 @@ function AppController(api, $q, $scope, $window) {
     vm.view = view;
     if (view === 'users') return loadUsers();
     vm.userDraft = null;
-    return loadPieces(vm.pieces.page);
+    if (view === 'categories') return loadCategories();
+    vm.categoryDraft = null;
+    return loadPieces(vm.pieces.page).then(loadCategories);
   });
 
   vm.filterPieces = () => run(() => {
@@ -119,16 +127,16 @@ function AppController(api, $q, $scope, $window) {
     vm.pieceDraft = { ...piece, imageUploads: [], removeImages: {}, removeFilm: false };
   }
 
-  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', aktywny: true, pliki: { obrazy: [], film: null } });
+  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', category_id: null, aktywny: true, pliki: { obrazy: [], film: null } });
   vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then(openEditor));
   vm.imageCount = (draft) => draft.imageUploads.length +
     draft.pliki.obrazy.filter(({ id }) => !draft.removeImages[id]).length;
   vm.needsPieceText = (draft) => !vm.imageCount(draft) && !draft.filmUpload && (!draft.pliki.film || draft.removeFilm);
   vm.savePiece = () => run(() => {
-    const { id, nazwa, kawalek, aktywny, pliki, imageUploads, removeImages, filmUpload, removeFilm } = vm.pieceDraft;
+    const { id, nazwa, kawalek, category_id, aktywny, pliki, imageUploads, removeImages, filmUpload, removeFilm } = vm.pieceDraft;
     return $q.resolve(filmUpload && prepareFilmUpload(filmUpload)).then((film) => {
       const removedIds = pliki.obrazy.filter((image) => removeImages[image.id]).map((image) => image.id);
-      const fields = { nazwa, aktywny, kawalek: kawalek ?? '' };
+      const fields = { nazwa, category_id, aktywny, kawalek: kawalek ?? '' };
       if (removeFilm) fields.usun_film = true;
       let data = fields;
       if (imageUploads.length || film) {
@@ -263,6 +271,27 @@ function AppController(api, $q, $scope, $window) {
         if (cleanupError) throw new Error(`${cleanupError.message} ${error.message}`);
         throw error;
       });
+    }));
+  };
+
+  vm.newCategory = () => { vm.categoryDraft = { nazwa: '' }; };
+  vm.editCategory = (category) => { vm.categoryDraft = { ...category }; };
+  vm.saveCategory = () => run(() => {
+    const { id, nazwa } = vm.categoryDraft;
+    return api.request(id ? 'PATCH' : 'POST', id ? `/categories/${encodeURIComponent(id)}` : '/categories', {
+      data: { nazwa }
+    }).then(() => {
+      vm.categoryDraft = null;
+      vm.notice = 'Zapisano kategorię.';
+      return loadCategories();
+    });
+  });
+  vm.deleteCategory = ({ id, nazwa }) => {
+    if (!$window.confirm(`Usunąć kategorię "${nazwa}"?`)) return;
+    return run(() => api.request('DELETE', `/categories/${encodeURIComponent(id)}`).then(() => {
+      if (vm.categoryDraft?.id === id) vm.categoryDraft = null;
+      vm.notice = 'Usunięto kategorię.';
+      return loadCategories();
     }));
   };
 

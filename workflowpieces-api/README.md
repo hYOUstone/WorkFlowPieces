@@ -30,7 +30,7 @@ Testy integracyjne (`npm test`) wymagają adresu osobnej bazy w `TEST_DATABASE_U
 
 W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Przed uruchomieniem nowego API wykonaj cały [schema.sql](./sql/schema.sql) jako skrypt (`Alt+X`). Nie trzeba uruchamiać dodatkowej migracji ani usuwać wolumenu. Skrypt można wykonać ponownie.
 
-Aktualizacja nadaje identyfikatory plikom w tabeli `files`, aby jeden kawałek mógł mieć kilka obrazów i jeden film. Zachowuje dotychczasowe nazwy, ścieżki i powiązania. W starszych bazach uzupełnia też brakujące nazwy kawałków (`Kawałek #ID`) i usuwa kolumnę `pieces.typ`.
+Aktualizacja nadaje identyfikatory plikom w tabeli `files`, aby jeden kawałek mógł mieć kilka obrazów i jeden film. Zachowuje dotychczasowe nazwy, ścieżki i powiązania. W starszych bazach uzupełnia też brakujące nazwy kawałków (`Kawałek #ID`) i usuwa kolumnę `pieces.typ`. Istniejące kawałki bez kategorii otrzymują kategorię „Bez kategorii”; skrypt tworzy ją w razie potrzeby.
 
 ## Pierwszy administrator z SQL
 
@@ -54,6 +54,10 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 | POST | /api/users | Tworzenie konta | Admin |
 | GET | /api/users | Lista kont | Admin |
 | PATCH | /api/users/:id | Zmiana roli, blokada, hasło | Admin |
+| GET | /api/categories | Lista kategorii | Bearer JWT |
+| POST | /api/categories | Utworzenie kategorii | Admin |
+| PATCH | /api/categories/:id | Zmiana nazwy kategorii | Admin |
+| DELETE | /api/categories/:id | Usunięcie nieużywanej kategorii | Admin |
 | POST | /api/auth/login | Logowanie | Nie |
 | POST | /api/auth/refresh | Odświeżenie tokenów (rotacja) | refreshToken |
 | POST | /api/auth/logout | Unieważnienie refresh tokenu | refreshToken |
@@ -72,11 +76,14 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 
 Przy tworzeniu kawałka `nazwa` jest wymagana. Po usunięciu skrajnych białych znaków jej długość jest liczona w znakach Unicode i nie może przekraczać limitu kolumny `pieces.nazwa`. `GET /api/pieces` zwraca ten limit jako liczbę `maxNameLength` (254 w nowych bazach według [schema.sql](./sql/schema.sql)). `PATCH` lub `PUT` może zmienić samą nazwę; pominięcie pola zachowuje dotychczasową wartość.
 
+Administrator najpierw tworzy kategorię (`nazwa`, maks. 120 znaków). Kawałek musi mieć przypisane `category_id` istniejącej kategorii, przekazane jako identyfikator tekstowy; `PATCH`/`PUT` zachowuje je, jeśli pole jest pominięte. Lista kawałków zwraca także nazwę `kategoria`. Usunięcie kategorii przypisanej do jakiegokolwiek kawałka jest blokowane odpowiedzią `409`, również dla nieaktywnych kawałków.
+
 ```bash
 curl -X POST http://localhost:3000/api/users -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"username":"tester","email":"tester@example.com","password":"SilneHaslo123!","role":"user"}'
 curl -X POST http://localhost:3000/api/auth/login -H 'Content-Type: application/json' -d '{"email":"tester@example.com","password":"SilneHaslo123!"}'
-curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","aktywny":true}'
-curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowa galeria' -F 'kawalek=Opis' -F 'obraz=@pierwszy.png' -F 'obraz=@drugi.png' -F 'film=@film.mp4'
+curl -X POST http://localhost:3000/api/categories -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"nazwa":"Przykładowa"}'
+curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","category_id":"1","aktywny":true}'
+curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowa galeria' -F 'category_id=1' -F 'kawalek=Opis' -F 'obraz=@pierwszy.png' -F 'obraz=@drugi.png' -F 'film=@film.mp4'
 curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Log diagnostyczny"}'
 ```
 
@@ -97,8 +104,8 @@ curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/j
 
 ## Role i uprawnienia
 
-- `admin`: zarządza kontami (tworzenie, lista, zmiana roli, aktywności i hasła), wszystkimi kawałkami oraz historią.
-- `user`: logowanie, profil, dodawanie, odczyt, edycja i dezaktywacja kawałków; brak dostępu do trwałego usuwania, zarządzania kontami i historii.
+- `admin`: zarządza kategoriami, kontami (tworzenie, lista, zmiana roli, aktywności i hasła), wszystkimi kawałkami oraz historią.
+- `user`: logowanie, profil, odczyt kategorii, dodawanie, odczyt, edycja i dezaktywacja kawałków; brak dostępu do trwałego usuwania, zarządzania kategoriami i kontami oraz historii.
 - Konta tworzy wyłącznie admin przez `POST /api/users`. Brak publicznej rejestracji.
 - Zablokowanie konta lub zmiana roli unieważnia refresh tokeny. Access token jest dodatkowo weryfikowany z bazą przy każdym żądaniu.
 - Nie można zablokować ostatniego aktywnego administratora ani odebrać sobie własnych uprawnień.

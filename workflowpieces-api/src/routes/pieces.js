@@ -5,8 +5,8 @@ import {pool,query} from '../db.js';
 import {requireAuth,requireAdmin} from '../middleware/auth.js';
 import {maxPieceImages,receivePieceFiles,removePieceFile,storePieceFile,uploadDirectory} from '../utils/piece-files.js';
 const router=Router();router.use(requireAuth);
-const schema=z.object({nazwa:z.string().trim().min(1),kawalek:z.string().max(100000).nullable().optional(),aktywny:z.boolean().optional()}).strict();
 const bigintId=z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value=>value.length<19||value<='9223372036854775807');
+const schema=z.object({nazwa:z.string().trim().min(1),kawalek:z.string().max(100000).nullable().optional(),aktywny:z.boolean().optional(),category_id:bigintId}).strict();
 const editSchema=schema.partial().extend({usun_obrazy:z.array(bigintId).max(maxPieceImages).optional(),usun_film:z.boolean().optional()});
 const idOf=req=>{const p=z.coerce.number().int().positive().safeParse(req.params.id);return p.success?p.data:null;};
 const fileMetadataSql="jsonb_build_object('id',f.id::text,'path',f.path,'nazwa',f.nazwa,'mime_type',f.mime_type)";
@@ -36,7 +36,7 @@ router.get('/',async(req,res,next)=>{try{
  if(req.query.aktywny!==undefined){if(!['true','false'].includes(String(req.query.aktywny)))return res.status(400).json({error:'aktywny musi być true lub false'});args.push(req.query.aktywny==='true');filters.push(`p.aktywny=$${args.length}`);}
  const where=filters.length?'WHERE '+filters.join(' AND '):'';
  const count=await query(`SELECT COUNT(*)::int AS total FROM pieces p ${where}`,args);
- const result=await query(`SELECT p.*,${pieceFilesSql('p.id')} AS pliki,u.username AS modyfikujacy_login FROM pieces p JOIN users u ON u.id=p.uzytkownik_modyfikujacy ${where} ORDER BY p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,[...args,limit,(page-1)*limit]);
+ const result=await query(`SELECT p.*,c.nazwa AS kategoria,${pieceFilesSql('p.id')} AS pliki,u.username AS modyfikujacy_login FROM pieces p JOIN users u ON u.id=p.uzytkownik_modyfikujacy JOIN categories c ON c.id=p.category_id ${where} ORDER BY p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,[...args,limit,(page-1)*limit]);
  res.json({data:result.rows,page,limit,total:count.rows[0].total,maxNameLength:await getMaxNameLength()});
  }catch(e){next(e);}});
 router.get('/:id',async(req,res,next)=>{try{
@@ -77,7 +77,9 @@ async function savePiece(req,uploads){
   const previous=editing?(await client.query('SELECT * FROM pieces WHERE id=$1 FOR UPDATE',[id])).rows[0]:null;
   if(editing&&!previous)return {status:404,error:'Nie znaleziono'};
   const oldFiles=editing?(await client.query(`SELECT ${pieceFilesSql('$1')} AS pliki`,[id])).rows[0].pliki:{obrazy:[],film:null};
-  const {nazwa,kawalek,aktywny=true}={...previous,...parsed.data};
+  const {nazwa,kawalek,aktywny=true,category_id}={...previous,...parsed.data};
+  const category=await client.query('SELECT id FROM categories WHERE id=$1 FOR KEY SHARE',[category_id]);
+  if(!category.rowCount)return {status:400,error:'Wybrana kategoria nie istnieje.'};
   const removeImages=new Set(parsed.data.usun_obrazy);
   const obsolete=oldFiles.obrazy.filter(plik=>removeImages.has(plik.id));
   if(obsolete.length!==removeImages.size)return {status:400,error:'Co najmniej jeden obraz do usunięcia nie należy do tego kawałka.'};
@@ -91,10 +93,10 @@ async function savePiece(req,uploads){
   }
   if(!kawalek&&!pliki.obrazy.length&&!pliki.film&&!uploads.length)return {status:400,error:'Wpisz treść lub dołącz co najmniej jeden plik.'};
 
-  const values=[nazwa,kawalek||null,aktywny,req.user.id];
+  const values=[nazwa,kawalek||null,aktywny,req.user.id,category_id];
   const {rows:[piece]}=editing
-   ? await client.query('UPDATE pieces SET nazwa=$1,kawalek=$2,aktywny=$3,uzytkownik_modyfikujacy=$4,data_modyfikacji=NOW() WHERE id=$5 RETURNING *',[...values,id])
-   : await client.query('INSERT INTO pieces(nazwa,kawalek,aktywny,uzytkownik_modyfikujacy) VALUES($1,$2,$3,$4) RETURNING *',values);
+   ? await client.query('UPDATE pieces SET nazwa=$1,kawalek=$2,aktywny=$3,uzytkownik_modyfikujacy=$4,category_id=$5,data_modyfikacji=NOW() WHERE id=$6 RETURNING *',[...values,id])
+   : await client.query('INSERT INTO pieces(nazwa,kawalek,aktywny,uzytkownik_modyfikujacy,category_id) VALUES($1,$2,$3,$4,$5) RETURNING *',values);
   if(obsolete.length){
    await client.query('DELETE FROM files WHERE piece_id=$1 AND id=ANY($2::bigint[])',[piece.id,obsolete.map(plik=>plik.id)]);
   }

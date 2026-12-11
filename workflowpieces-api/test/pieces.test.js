@@ -29,6 +29,7 @@ test('kawałki w API i PostgreSQL', {
   t.after(() => rm(uploads, { recursive: true, force: true }));
   const { pool, query } = await import('../src/db.js');
   const { default: pieces } = await import('../src/routes/pieces.js');
+  const { default: categories } = await import('../src/routes/categories.js');
   const { accessToken } = await import('../src/utils/tokens.js');
 
   let createdSchema = false;
@@ -47,25 +48,36 @@ test('kawałki w API i PostgreSQL', {
     'INSERT INTO users(username,email,password_hash,role) VALUES($1,$2,$3,$4) RETURNING id,role',
     ['tester', 'tester@example.test', 'unused', 'admin'],
   );
+  const { rows: [category] } = await query("INSERT INTO categories(nazwa) VALUES ('Testowa') RETURNING id");
 
   const app = express();
   app.use('/pieces', express.json(), pieces);
+  app.use('/categories', express.json(), categories);
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/pieces`;
+  const base = `http://127.0.0.1:${server.address().port}`;
   const auth = { Authorization: `Bearer ${accessToken(user)}` };
-  async function request(method, path, body, headers = auth) {
+  async function requestAt(route, method, path, body, headers = auth) {
     const options = { method, headers, body };
     if (body && !(body instanceof FormData)) {
       options.body = JSON.stringify(body);
       options.headers = { ...headers, 'Content-Type': 'application/json' };
     }
-    const response = await fetch(`${base}${path}`, options);
+    const response = await fetch(`${base}${route}${path}`, options);
     const mime = response.headers.get('Content-Type');
     const data = mime?.startsWith('application/json') ? await response.json() : Buffer.from(await response.arrayBuffer());
     return { status: response.status, data, mime };
   }
+
+  function request(method, path, body, headers = auth) {
+    if (method === 'POST' && body instanceof FormData && !body.has('category_id')) body.set('category_id', category.id);
+    else if (method === 'POST' && body && !(body instanceof FormData) && !Object.hasOwn(body, 'category_id')) {
+      body = { ...body, category_id: category.id };
+    }
+    return requestAt('/pieces', method, path, body, headers);
+  }
+  const categoryRequest = (method, path, body, headers = auth) => requestAt('/categories', method, path, body, headers);
 
   function media(fields, ...files) {
     const form = new FormData();
@@ -82,6 +94,42 @@ test('kawałki w API i PostgreSQL', {
     SELECT character_maximum_length AS max_length FROM information_schema.columns
     WHERE table_schema = current_schema() AND table_name = 'pieces' AND column_name = 'nazwa'
   `);
+
+  await t.test('zarządza kategoriami i wymaga poprawnej kategorii kawałka', async () => {
+    const { rows: [member] } = await query(
+      'INSERT INTO users(username,email,password_hash) VALUES($1,$2,$3) RETURNING id,role',
+      ['category-member', 'category-member@example.test', 'unused'],
+    );
+    const memberAuth = { Authorization: `Bearer ${accessToken(member)}` };
+    assert.equal((await categoryRequest('GET', '', undefined, {})).status, 401);
+    assert.equal((await categoryRequest('GET', '', undefined, memberAuth)).status, 200);
+    assert.equal((await categoryRequest('POST', '', { nazwa: 'Nowa' }, memberAuth)).status, 403);
+    assert.equal((await categoryRequest('POST', '', { nazwa: '   ' })).status, 400);
+    const created = await categoryRequest('POST', '', { nazwa: ' Nowa ' });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.nazwa, 'Nowa');
+    assert.equal((await categoryRequest('POST', '', { nazwa: 'Nowa' })).status, 409);
+    assert.equal((await categoryRequest('PATCH', `/${created.data.id}`, { nazwa: 'Zmiana' }, memberAuth)).status, 403);
+    assert.equal((await categoryRequest('PATCH', `/${created.data.id}`, { nazwa: 'Zmiana' })).data.nazwa, 'Zmiana');
+    assert.equal((await requestAt('/pieces', 'POST', '', { nazwa: 'Brak', kawalek: 'Treść' })).status, 400);
+    assert.equal((await request('POST', '', { nazwa: 'Błędna', kawalek: 'Treść', category_id: '99999999' })).status, 400);
+    const piece = await request('POST', '', { nazwa: 'Kategoria', kawalek: 'Treść', category_id: created.data.id });
+    assert.equal(piece.status, 201);
+    assert.equal(piece.data.category_id, created.data.id);
+    assert.equal((await request('GET', `/${piece.data.id}`)).data.category_id, created.data.id);
+    assert.equal((await request('GET', '')).data.data.find(item => item.id === piece.data.id).kategoria, 'Zmiana');
+    assert.equal((await categoryRequest('DELETE', `/${created.data.id}`, undefined, memberAuth)).status, 403);
+    assert.equal((await categoryRequest('DELETE', `/${created.data.id}`)).status, 409);
+    assert.equal((await request('PATCH', `/${piece.data.id}`, { category_id: null })).status, 400);
+    assert.equal((await request('PATCH', `/${piece.data.id}`, { category_id: '99999999' })).status, 400);
+    const changed = await request('PATCH', `/${piece.data.id}`, media({ category_id: category.id }, imagePart));
+    assert.equal(changed.status, 200);
+    assert.equal(changed.data.category_id, category.id);
+    assert.equal((await request('GET', `/${piece.data.id}/history`)).data[0].previous_value.category_id, created.data.id);
+    assert.equal((await categoryRequest('DELETE', `/${created.data.id}`)).status, 204);
+    assert.equal((await categoryRequest('DELETE', `/${created.data.id}`)).status, 404);
+    assert.equal((await request('DELETE', `/${piece.data.id}/permanent`)).status, 204);
+  });
 
   await t.test('odczytuje aktualny limit nazwy z kolumny', async () => {
     const narrowerLimit = maxNameLength - 1;
@@ -157,7 +205,7 @@ test('kawałki w API i PostgreSQL', {
     await client.query(script);
     await client.query(`
       DROP TABLE files;
-      ALTER TABLE pieces DROP COLUMN nazwa, ALTER COLUMN kawalek SET NOT NULL, ADD COLUMN typ VARCHAR(100) NOT NULL;
+      ALTER TABLE pieces DROP COLUMN nazwa, DROP COLUMN category_id, ALTER COLUMN kawalek SET NOT NULL, ADD COLUMN typ VARCHAR(100) NOT NULL;
       INSERT INTO users(username,email,password_hash) VALUES ('tester','tester@example.test','unused');
       INSERT INTO pieces(kawalek,typ,uzytkownik_modyfikujacy) VALUES
         ('SELECT 1','sql',1), ('Poprzednia treść','filmowy',1);
@@ -169,6 +217,7 @@ test('kawałki w API i PostgreSQL', {
       { id: '1', nazwa: 'Kawałek #1', kawalek: 'SELECT 1' },
       { id: '2', nazwa: 'Kawałek #2', kawalek: 'Poprzednia treść' },
     ]);
+    assert.equal((await client.query("SELECT COUNT(*)::int AS count FROM pieces p JOIN categories c ON c.id=p.category_id WHERE c.nazwa='Bez kategorii'")).rows[0].count, 2);
     await client.query(`
       UPDATE pieces SET nazwa='Własna nazwa' WHERE id=1;
       ALTER TABLE pieces ADD COLUMN typ VARCHAR(100) NOT NULL DEFAULT 'tekstowy';
@@ -177,7 +226,8 @@ test('kawałki w API i PostgreSQL', {
           (typ = 'tekstowy' AND kawalek IS NOT NULL) OR typ IN ('obrazkowy', 'filmowy')
         );
       CREATE INDEX pieces_type_idx ON pieces(typ);
-      INSERT INTO pieces(nazwa,kawalek,typ,uzytkownik_modyfikujacy) VALUES ('Film','Opis filmu','filmowy',1);
+      INSERT INTO pieces(nazwa,kawalek,typ,uzytkownik_modyfikujacy,category_id)
+        SELECT 'Film','Opis filmu','filmowy',1,id FROM categories WHERE nazwa='Bez kategorii';
       DROP TABLE files;
       CREATE TABLE files (
         piece_id BIGINT REFERENCES pieces(id) ON DELETE CASCADE,
