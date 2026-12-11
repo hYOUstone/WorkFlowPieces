@@ -21,10 +21,45 @@ lub
 sudo docker-compose up -d && npm ci && PORT=3002 npm start
 ```
 
+lub W TLE (trybie tło – uruchomienie w tle)
+```bash
+sudo docker-compose up -d && npm ci && {
+  nohup env PORT=3002 node src/server.js >> api-background.log 2>&1 &
+  echo "PID API: $!"
+}
+```
+
+Do namierzenia tego procesu PID użyj polecenia:
+```bash
+ss -ltnp 'sport = :3002'
+```
+i ubicia
+```bash
+kill <PID>
+```
+
+
+
 W katalogu klienta:
 
 ```bash
 npm ci && API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev
+```
+
+lub w tle (tryb tła – uruchomienie w tle)
+```bash
+npm ci && {
+  nohup env API_PROXY_TARGET=http://127.0.0.1:3002 ./node_modules/.bin/vite >> frontend.log 2>&1 &
+  echo "PID frontendu: $!"
+}
+```
+Do namierzenia tego procesu PID użyj polecenia:
+```bash
+ss -ltnp 'sport = :4200'
+```
+i ubicia
+```bash
+kill <PID>
 ```
 
 Vite przekazuje żądania `/api` do backendu, więc klient nie potrzebuje danych
