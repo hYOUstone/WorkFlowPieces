@@ -1,6 +1,0 @@
-nohup: ignoring input
-
-> workflowpieces-api@1.0.0 start
-> node src/server.js
-
-API: http://localhost:3002
