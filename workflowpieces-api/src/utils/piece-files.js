@@ -15,7 +15,7 @@ const allowedTypes={
 };
 export const maxPieceImages=10;
 const maxFiles=maxPieceImages+1;
-const maxFields=maxPieceImages+4;
+const maxFields=maxPieceImages+6;
 
 const receive=multer({
  dest:incomingDirectory,

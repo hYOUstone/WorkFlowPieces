@@ -15,6 +15,8 @@
           <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
                   ng-click="vm.openView('categories')" ng-disabled="vm.busy || vm.view === 'categories'">Kategorie</button>
           <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
+                  ng-click="vm.openView('tags')" ng-disabled="vm.busy || vm.view === 'tags'">Tagi</button>
+          <button type="button" class="secondary" ng-if="vm.profile.role === 'admin'"
                   ng-click="vm.openView('users')" ng-disabled="vm.busy || vm.view === 'users'">Użytkownicy</button>
         </nav>
         <div class="session" ng-if="vm.profile">
@@ -47,8 +49,8 @@
       <section ng-if="vm.profile && vm.view === 'pieces'" aria-labelledby="pieces-title">
         <div class="section-header">
           <h1 id="pieces-title">Kawałki</h1>
-          <button type="button" ng-click="vm.newPiece()"
-                  ng-disabled="vm.busy || vm.pieceDraft || !vm.pieces.maxNameLength">Dodaj kawałek</button>
+          <button type="button" ng-if="!vm.preview && !vm.pieceDraft" ng-click="vm.newPiece()"
+                  ng-disabled="vm.busy || !vm.pieces.maxNameLength">Dodaj kawałek</button>
         </div>
 
         <form class="panel" name="pieceForm" ng-if="vm.pieceDraft" ng-submit="pieceForm.$valid && vm.savePiece()">
@@ -67,6 +69,15 @@
               <option value="">Wybierz kategorię</option>
             </select>
             <p class="muted" ng-if="!vm.categories.length">Brak kategorii. Poproś administratora o dodanie kategorii.</p>
+            <fieldset class="tag-picker">
+              <legend>Tagi</legend>
+              <p class="muted" ng-if="!vm.tags.length">Brak tagów. Administrator może je dodać w widoku Tagi.</p>
+              <div class="tag-options">
+                <label ng-repeat="tag in vm.tags track by tag.id">
+                  <input type="checkbox" ng-model="vm.pieceDraft.tagSelection[tag.id]"> {{ tag.nazwa }}
+                </label>
+              </div>
+            </fieldset>
             <label for="piece-text">Treść lub opis</label>
             <textarea id="piece-text" ng-model="vm.pieceDraft.kawalek" ng-trim="false" maxlength="100000"
                       rows="6" spellcheck="false" aria-describedby="piece-content-hint"
@@ -104,12 +115,12 @@
             <label class="check"><input type="checkbox" ng-model="vm.pieceDraft.aktywny"> Aktywny</label>
             <div class="actions">
               <button type="submit" ng-disabled="pieceForm.$invalid || vm.imageCount(vm.pieceDraft) > vm.maxPieceImages">Zapisz kawałek</button>
-              <button type="button" class="secondary" ng-click="vm.pieceDraft = null">Anuluj</button>
+              <button type="button" class="secondary" ng-click="vm.cancelPiece()">Anuluj</button>
             </div>
           </fieldset>
         </form>
 
-        <div class="panel filters">
+        <div class="panel filters" ng-if="!vm.preview && !vm.pieceDraft">
           <div>
             <label for="filter-name">Nazwa</label>
             <input id="filter-name" type="search" ng-model="vm.filters.nazwa" placeholder="Fragment nazwy"
@@ -132,6 +143,15 @@
               <option value="false">Nieaktywne</option>
             </select>
           </div>
+          <fieldset class="tag-picker filter-tags" ng-if="vm.tags.length" ng-disabled="vm.busy && !vm.filtering">
+            <legend>Filtruj po tagach</legend>
+            <div class="tag-options">
+              <label ng-repeat="tag in vm.tags track by tag.id">
+                <input type="checkbox" ng-model="vm.filters.tagSelection[tag.id]" ng-change="vm.filterPieces()"> {{ tag.nazwa }}
+              </label>
+            </div>
+            <p class="muted">Kawałek musi mieć wszystkie wybrane tagi.</p>
+          </fieldset>
         </div>
 
         <div class="panel" ng-if="vm.preview">
@@ -192,13 +212,13 @@
           </div>
         </div>
 
-        <div class="panel">
+        <div class="panel" ng-if="!vm.preview && !vm.pieceDraft">
           <p class="muted" ng-if="!vm.pieces.data.length && !vm.busy">Brak kawałków do wyświetlenia.</p>
           <div class="table-scroll" ng-if="vm.pieces.data.length">
             <table>
               <thead>
                 <tr>
-                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Kategoria</th>
+                  <th scope="col">ID</th><th scope="col">Nazwa</th><th scope="col">Kategoria</th><th scope="col">Tagi</th>
                   <th scope="col">Zmodyfikowano</th>
                   <th scope="col">Status</th><th scope="col">Akcje</th>
                 </tr>
@@ -208,6 +228,7 @@
                   <td>{{ piece.id }}</td>
                   <td>{{ piece.nazwa }}</td>
                   <td>{{ piece.kategoria }}</td>
+                  <td><span class="tag-badge" ng-repeat="tag in piece.tagi track by tag.id" ng-bind="tag.nazwa"></span></td>
                   <td>{{ piece.data_modyfikacji | date:'yyyy-MM-dd HH:mm' }}</td>
                   <td><span class="badge" ng-class="{active: piece.aktywny}">{{ piece.aktywny ? 'Aktywny' : 'Nieaktywny' }}</span></td>
                   <td>
@@ -287,6 +308,43 @@
                             ng-disabled="vm.busy || vm.categoryDraft">Edytuj</button>
                     <button type="button" class="secondary" ng-click="vm.deleteCategory(category)"
                             ng-disabled="vm.busy || vm.categoryDraft">Usuń</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section ng-if="vm.profile.role === 'admin' && vm.view === 'tags'" aria-labelledby="tags-title">
+        <div class="section-header">
+          <h1 id="tags-title">Tagi</h1>
+          <button type="button" ng-click="vm.newTag()" ng-disabled="vm.busy || vm.tagDraft">Dodaj tag</button>
+        </div>
+        <form class="panel" name="tagForm" ng-if="vm.tagDraft" ng-submit="tagForm.$valid && vm.saveTag()">
+          <fieldset ng-disabled="vm.busy">
+            <legend>{{ vm.tagDraft.id ? 'Edytuj tag' : 'Nowy tag' }}</legend>
+            <label for="tag-name">Nazwa</label>
+            <input id="tag-name" ng-model="vm.tagDraft.nazwa" maxlength="120" required>
+            <div class="actions">
+              <button type="submit" ng-disabled="tagForm.$invalid">Zapisz tag</button>
+              <button type="button" class="secondary" ng-click="vm.tagDraft = null">Anuluj</button>
+            </div>
+          </fieldset>
+        </form>
+        <div class="panel">
+          <p class="muted" ng-if="!vm.tags.length && !vm.busy">Brak tagów do wyświetlenia.</p>
+          <div class="table-scroll" ng-if="vm.tags.length">
+            <table>
+              <thead><tr><th scope="col">Nazwa</th><th scope="col">Akcje</th></tr></thead>
+              <tbody>
+                <tr ng-repeat="tag in vm.tags track by tag.id">
+                  <td ng-bind="tag.nazwa"></td>
+                  <td>
+                    <button type="button" class="secondary" ng-click="vm.editTag(tag)"
+                            ng-disabled="vm.busy || vm.tagDraft">Edytuj</button>
+                    <button type="button" class="secondary" ng-click="vm.deleteTag(tag)"
+                            ng-disabled="vm.busy || vm.tagDraft">Usuń</button>
                   </td>
                 </tr>
               </tbody>

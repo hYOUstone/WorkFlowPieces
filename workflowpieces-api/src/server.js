@@ -7,6 +7,7 @@ import auth from './routes/auth.js';
 import pieces from './routes/pieces.js';
 import users from './routes/users.js';
 import categories from './routes/categories.js';
+import tags from './routes/tags.js';
 import {pool} from './db.js';
 if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32||!process.env.DATABASE_URL)throw Error('Ustaw DATABASE_URL i JWT_SECRET (min. 32 znaki)');
 const app=express();app.disable('x-powered-by');app.use(helmet());app.use(cors({origin:(process.env.CORS_ORIGIN||'http://localhost:4200').split(',')}));app.use(express.json({limit:'256kb'}));
@@ -14,6 +15,7 @@ app.use('/api/auth',rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:'dra
 app.use('/api/pieces',pieces);
 app.use('/api/users',users);
 app.use('/api/categories',categories);
+app.use('/api/tags',tags);
 app.get('/api/health',async(req,res,next)=>{try{await pool.query('SELECT 1');res.json({status:'ok'});}catch(e){next(e);}});
 app.use((req,res)=>res.status(404).json({error:'Nie znaleziono endpointu'}));
 app.use((err,req,res,next)=>{if(res.headersSent)return next(err);console.error(err);res.status(500).json({error:'Wewnętrzny błąd serwera'});});

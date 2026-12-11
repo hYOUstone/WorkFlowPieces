@@ -30,6 +30,7 @@ test('kawałki w API i PostgreSQL', {
   const { pool, query } = await import('../src/db.js');
   const { default: pieces } = await import('../src/routes/pieces.js');
   const { default: categories } = await import('../src/routes/categories.js');
+  const { default: tags } = await import('../src/routes/tags.js');
   const { accessToken } = await import('../src/utils/tokens.js');
 
   let createdSchema = false;
@@ -53,6 +54,7 @@ test('kawałki w API i PostgreSQL', {
   const app = express();
   app.use('/pieces', express.json(), pieces);
   app.use('/categories', express.json(), categories);
+  app.use('/tags', express.json(), tags);
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
@@ -78,6 +80,7 @@ test('kawałki w API i PostgreSQL', {
     return requestAt('/pieces', method, path, body, headers);
   }
   const categoryRequest = (method, path, body, headers = auth) => requestAt('/categories', method, path, body, headers);
+  const tagRequest = (method, path, body, headers = auth) => requestAt('/tags', method, path, body, headers);
 
   function media(fields, ...files) {
     const form = new FormData();
@@ -365,6 +368,13 @@ test('kawałki w API i PostgreSQL', {
     assert.deepEqual(updated.data.pliki.obrazy.slice(0, 9), obrazy.slice(1));
     assert.equal(updated.data.pliki.obrazy[9].nazwa, 'drugi.png');
     assert.deepEqual(updated.data.pliki.film, film);
+    const replaced = await request('PATCH', path, media({
+      nazwa: fields.nazwa, category_id: category.id, aktywny: true, kawalek: 'Opis',
+      usun_obrazy: updated.data.pliki.obrazy.map(({ id }) => id), usun_film: true, tag_ids: '[]',
+    }, imagePart));
+    assert.equal(replaced.status, 200);
+    assert.equal(replaced.data.pliki.obrazy.length, 1);
+    assert.equal(replaced.data.pliki.film, null);
   });
 
   await t.test('administrator trwale usuwa kawałek, jego historię i pliki, a użytkownik może tylko dezaktywować', async () => {
@@ -459,5 +469,87 @@ test('kawałki w API i PostgreSQL', {
       assert.equal(response.status, 400, path);
       assert.equal(typeof response.data.error, 'string');
     }
+  });
+
+  await t.test('zarządza tagami i zapisuje wiele tagów kawałka także z załącznikami', async () => {
+    const { rows: [member] } = await query(
+      'INSERT INTO users(username,email,password_hash) VALUES($1,$2,$3) RETURNING id,role',
+      ['tag-member', 'tag-member@example.test', 'unused'],
+    );
+    const memberAuth = { Authorization: `Bearer ${accessToken(member)}` };
+    assert.equal((await tagRequest('GET', '', undefined, {})).status, 401);
+    assert.equal((await tagRequest('GET', '', undefined, memberAuth)).status, 200);
+    assert.equal((await tagRequest('POST', '', { nazwa: 'Brak uprawnień' }, memberAuth)).status, 403);
+    assert.equal((await tagRequest('POST', '', { nazwa: '   ' })).status, 400);
+    const first = await tagRequest('POST', '', { nazwa: ' SQL ' });
+    const second = await tagRequest('POST', '', { nazwa: 'Pilne' });
+    assert.equal(first.status, 201);
+    assert.equal(first.data.nazwa, 'SQL');
+    assert.equal(second.status, 201);
+    assert.equal((await tagRequest('POST', '', { nazwa: 'SQL' })).status, 409);
+    assert.equal((await tagRequest('PATCH', `/${second.data.id}`, { nazwa: 'Ważne' }, memberAuth)).status, 403);
+    assert.equal((await tagRequest('PATCH', `/${second.data.id}`, { nazwa: 'Ważne' })).data.nazwa, 'Ważne');
+    assert.equal((await tagRequest('DELETE', `/${first.data.id}`, undefined, memberAuth)).status, 403);
+
+    const ids = [first.data.id, second.data.id];
+    const expected = [{ id: first.data.id, nazwa: 'SQL' }, { id: second.data.id, nazwa: 'Ważne' }];
+    const created = await request('POST', '', { nazwa: 'Próba tagów', kawalek: 'Treść', tag_ids: ids });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.data.tagi, expected);
+    const path = `/${created.data.id}`;
+    assert.deepEqual((await request('GET', path)).data.tagi, expected);
+    assert.deepEqual((await request('GET', '?nazwa=Próba%20tagów')).data.data[0].tagi, expected);
+    assert.equal((await tagRequest('DELETE', `/${first.data.id}`)).status, 409);
+    assert.equal((await request('PATCH', path, { tag_ids: [first.data.id, first.data.id] })).status, 400);
+    assert.equal((await request('PATCH', path, { nazwa: 'Nie zapisuj', tag_ids: ['99999999'] })).status, 400);
+    assert.equal((await request('GET', path)).data.nazwa, 'Próba tagów');
+    assert.deepEqual((await request('GET', path)).data.tagi, expected);
+
+    const unchanged = await request('PATCH', path, { kawalek: 'Inna treść' });
+    assert.deepEqual(unchanged.data.tagi, expected);
+    const updated = await request('PATCH', path, media({ tag_ids: JSON.stringify([second.data.id]) }, imagePart));
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.data.tagi, [expected[1]]);
+    assert.deepEqual((await request('GET', `${path}/history`)).data[0].previous_value.tagi, expected);
+    assert.equal((await request('PATCH', path, media({ tag_ids: 'nie-json' }, secondImage))).status, 400);
+    const cleared = await request('PATCH', path, media({ tag_ids: '[]' }, secondImage));
+    assert.equal(cleared.status, 200);
+    assert.deepEqual(cleared.data.tagi, []);
+    assert.equal((await tagRequest('DELETE', `/${first.data.id}`)).status, 204);
+    assert.equal((await tagRequest('DELETE', `/${second.data.id}`)).status, 204);
+    assert.equal((await request('DELETE', `${path}/permanent`)).status, 204);
+  });
+
+  await t.test('filtruje według wszystkich wybranych tagów przed paginacją', async () => {
+    const first = (await tagRequest('POST', '', { nazwa: 'Test filtrowania A' })).data;
+    const second = (await tagRequest('POST', '', { nazwa: 'Test filtrowania B' })).data;
+    const make = async (nazwa, tag_ids, aktywny = true) => {
+      const response = await request('POST', '', { nazwa, kawalek: 'Treść', tag_ids, aktywny });
+      assert.equal(response.status, 201);
+      return response.data.id;
+    };
+    const firstOnly = await make('Tag test tylko A', [first.id]);
+    const both = await make('Tag test oba', [first.id, second.id]);
+    const inactive = await make('Tag test nieaktywny', [first.id, second.id], false);
+    const filters = new URLSearchParams({ tag_ids: `${first.id},${second.id}`, category_id: category.id, nazwa: 'Tag test', aktywny: 'true', limit: '1' });
+    const list = await request('GET', `?${filters}`);
+    assert.equal(list.status, 200);
+    assert.equal(list.data.total, 1);
+    assert.deepEqual(list.data.data.map(({ id }) => id), [both]);
+    const tagOnly = await request('GET', `?tag_ids=${first.id},${second.id}`);
+    assert.equal(tagOnly.data.total, 2);
+    assert.deepEqual(tagOnly.data.data.map(({ id }) => id), [inactive, both]);
+    const all = await request('GET', `?tag_ids=${first.id}&nazwa=Tag%20test&limit=2`);
+    assert.equal(all.data.total, 3);
+    assert.deepEqual(all.data.data.map(({ id }) => id), [inactive, both]);
+    assert.deepEqual((await request('GET', `?tag_ids=${first.id}&nazwa=Tag%20test&limit=2&page=2`)).data.data.map(({ id }) => id), [firstOnly]);
+    for (const invalid of ['', '0', `${first.id},${first.id}`, `${first.id},`, '9223372036854775808', `${first.id}&tag_ids=${second.id}`]) {
+      assert.equal((await request('GET', `?tag_ids=${invalid}`)).status, 400, invalid);
+    }
+    await query(script);
+    assert.equal((await request('GET', `/${both}`)).data.tagi.length, 2);
+    for (const id of [firstOnly, both, inactive]) assert.equal((await request('DELETE', `/${id}/permanent`)).status, 204);
+    assert.equal((await tagRequest('DELETE', `/${first.id}`)).status, 204);
+    assert.equal((await tagRequest('DELETE', `/${second.id}`)).status, 204);
   });
 });

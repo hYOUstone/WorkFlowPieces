@@ -28,10 +28,12 @@ function AppController(api, $q, $scope, $window, $timeout) {
 
   vm.closeLightbox = () => galleryLightbox()?.close();
   vm.closePreview = () => {
+    const hadPreview = Boolean(vm.preview);
     vm.closeLightbox();
     releasePreviewFile(vm.preview?.images[vm.preview.index]);
     releasePreviewFile(vm.preview?.film);
     vm.preview = null;
+    if (hadPreview) applyPieceFilters();
   };
 
   function clearWorkspace() {
@@ -42,7 +44,7 @@ function AppController(api, $q, $scope, $window, $timeout) {
     filterRevision++;
     vm.filtering = false;
     vm.view = 'pieces';
-    vm.filters = { aktywny: '', category_id: null, nazwa: '' };
+    vm.filters = { aktywny: '', category_id: null, nazwa: '', tagSelection: {} };
     appliedFilters = {};
     vm.pieces = { data: [], page: 1, limit: pageSize, total: 0 };
     vm.pieceNamePattern = null;
@@ -51,6 +53,8 @@ function AppController(api, $q, $scope, $window, $timeout) {
     vm.userDraft = null;
     vm.categories = [];
     vm.categoryDraft = null;
+    vm.tags = [];
+    vm.tagDraft = null;
   }
 
   function clearSession() {
@@ -103,6 +107,24 @@ function AppController(api, $q, $scope, $window, $timeout) {
     });
   }
 
+  function loadTags() {
+    return api.request('GET', '/tags').then((tags) => {
+      vm.tags = tags;
+      const ids = new Set(tags.map((tag) => tag.id));
+      for (const id of Object.keys(vm.filters.tagSelection)) {
+        if (!ids.has(id)) delete vm.filters.tagSelection[id];
+      }
+      if (appliedFilters.tag_ids) {
+        const selected = appliedFilters.tag_ids.split(',').filter((id) => ids.has(id));
+        if (selected.length !== appliedFilters.tag_ids.split(',').length) {
+          if (selected.length) appliedFilters.tag_ids = selected.join(',');
+          else delete appliedFilters.tag_ids;
+          if (vm.view === 'pieces') return loadPieces();
+        }
+      }
+    });
+  }
+
   clearSession();
 
   vm.login = () => run(() => {
@@ -110,7 +132,7 @@ function AppController(api, $q, $scope, $window, $timeout) {
     vm.credentials.password = '';
     return api.login(credentials).then((profile) => {
       vm.profile = profile;
-      return loadPieces().then(loadCategories);
+      return loadPieces().then(loadCategories).then(loadTags);
     });
   });
 
@@ -130,16 +152,20 @@ function AppController(api, $q, $scope, $window, $timeout) {
     vm.userDraft = null;
     if (view === 'categories') return loadCategories();
     vm.categoryDraft = null;
-    return loadPieces(vm.pieces.page).then(loadCategories);
+    if (view === 'tags') return loadTags();
+    vm.tagDraft = null;
+    return loadPieces(vm.pieces.page).then(loadCategories).then(loadTags);
   });
 
   function applyPieceFilters() {
-    if (vm.busy || !filterPending || !vm.profile || vm.view !== 'pieces') return;
+    if (vm.busy || !filterPending || !vm.profile || vm.view !== 'pieces' || vm.preview || vm.pieceDraft) return;
     filterPending = false;
-    const { aktywny, category_id, nazwa } = vm.filters;
+    const { aktywny, category_id, nazwa, tagSelection } = vm.filters;
     const filters = aktywny ? { aktywny } : {};
     if (category_id) filters.category_id = category_id;
     if (nazwa) filters.nazwa = nazwa;
+    const tagIds = vm.tags.filter((tag) => tagSelection[tag.id]).map((tag) => tag.id);
+    if (tagIds.length) filters.tag_ids = tagIds.join(',');
     const revision = filterRevision;
     return run(() => {
       vm.filtering = true;
@@ -168,25 +194,41 @@ function AppController(api, $q, $scope, $window, $timeout) {
 
   vm.pageTo = (page) => run(() => loadPieces(page));
 
-  function openEditor(piece) {
-    vm.pieceDraft = { ...piece, imageUploads: [], removeImages: {}, removeFilm: false };
+  function pauseFilter() {
+    if (!filterTimer) return;
+    $timeout.cancel(filterTimer);
+    filterTimer = null;
+    filterPending = true;
   }
 
-  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', category_id: null, aktywny: true, pliki: { obrazy: [], film: null } });
-  vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then(openEditor));
+  function openEditor(piece) {
+    const tagSelection = Object.fromEntries(piece.tagi.map((tag) => [tag.id, true]));
+    vm.pieceDraft = { ...piece, tagSelection, imageUploads: [], removeImages: {}, removeFilm: false };
+    vm.closePreview();
+    pauseFilter();
+  }
+
+  vm.cancelPiece = () => {
+    vm.pieceDraft = null;
+    applyPieceFilters();
+  };
+  vm.newPiece = () => openEditor({ nazwa: '', kawalek: '', category_id: null, aktywny: true, tagi: [], pliki: { obrazy: [], film: null } });
+  vm.editPiece = (id) => run(() => api.request('GET', piecePath(id)).then((piece) =>
+    loadTags().then(() => openEditor(piece))));
   vm.imageCount = (draft) => draft.imageUploads.length +
     draft.pliki.obrazy.filter(({ id }) => !draft.removeImages[id]).length;
   vm.needsPieceText = (draft) => !vm.imageCount(draft) && !draft.filmUpload && (!draft.pliki.film || draft.removeFilm);
   vm.savePiece = () => run(() => {
-    const { id, nazwa, kawalek, category_id, aktywny, pliki, imageUploads, removeImages, filmUpload, removeFilm } = vm.pieceDraft;
+    const { id, nazwa, kawalek, category_id, aktywny, tagSelection, pliki, imageUploads, removeImages, filmUpload, removeFilm } = vm.pieceDraft;
     return $q.resolve(filmUpload && prepareFilmUpload(filmUpload)).then((film) => {
       const removedIds = pliki.obrazy.filter((image) => removeImages[image.id]).map((image) => image.id);
-      const fields = { nazwa, category_id, aktywny, kawalek: kawalek ?? '' };
+      const tag_ids = vm.tags.filter((tag) => tagSelection[tag.id]).map((tag) => tag.id);
+      const fields = { nazwa, category_id, aktywny, kawalek: kawalek ?? '', tag_ids };
       if (removeFilm) fields.usun_film = true;
       let data = fields;
       if (imageUploads.length || film) {
         data = new $window.FormData();
-        for (const [field, value] of Object.entries(fields)) data.append(field, value);
+        for (const [field, value] of Object.entries(fields)) data.append(field, field === 'tag_ids' ? JSON.stringify(value) : value);
         for (const id of removedIds) data.append('usun_obrazy', id);
         for (const image of imageUploads) data.append('obraz', image);
         if (film) data.append('film', film);
@@ -205,6 +247,7 @@ function AppController(api, $q, $scope, $window, $timeout) {
     vm.closePreview();
     const { obrazy, film } = piece.pliki;
     vm.preview = { piece, images: obrazy.map((image) => ({ ...image })), film: film && { ...film }, index: 0 };
+    pauseFilter();
   });
 
   function activeGallery() {
@@ -337,6 +380,27 @@ function AppController(api, $q, $scope, $window, $timeout) {
       if (vm.categoryDraft?.id === id) vm.categoryDraft = null;
       vm.notice = 'Usunięto kategorię.';
       return loadCategories();
+    }));
+  };
+
+  vm.newTag = () => { vm.tagDraft = { nazwa: '' }; };
+  vm.editTag = (tag) => { vm.tagDraft = { ...tag }; };
+  vm.saveTag = () => run(() => {
+    const { id, nazwa } = vm.tagDraft;
+    return api.request(id ? 'PATCH' : 'POST', id ? `/tags/${encodeURIComponent(id)}` : '/tags', {
+      data: { nazwa }
+    }).then(() => {
+      vm.tagDraft = null;
+      vm.notice = 'Zapisano tag.';
+      return loadTags();
+    });
+  });
+  vm.deleteTag = ({ id, nazwa }) => {
+    if (!$window.confirm(`Usunąć tag "${nazwa}"?`)) return;
+    return run(() => api.request('DELETE', `/tags/${encodeURIComponent(id)}`).then(() => {
+      if (vm.tagDraft?.id === id) vm.tagDraft = null;
+      vm.notice = 'Usunięto tag.';
+      return loadTags();
     }));
   };
 

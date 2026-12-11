@@ -59,6 +59,13 @@ button:disabled { cursor: default; opacity: .6; }
 .filters > div { min-width: 0; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; font-weight: 700; font-size: 1.15rem; }
+.tag-picker { margin-top: .8rem; }
+.tag-picker legend { font-size: 1rem; }
+.tag-options { display: flex; flex-wrap: wrap; gap: .2rem .8rem; max-height: 12rem; overflow-y: auto; }
+.tag-options label { margin: .2rem 0; font-weight: 400; }
+.filter-tags { flex: 1 1 100%; }
+.filter-tags p { margin: .25rem 0 0; }
+.tag-badge { display: inline-block; margin: .1rem .25rem .1rem 0; padding: 0 .5rem; border-radius: 1rem; background: #e6eaf0; overflow-wrap: anywhere; }
 .actions > button { margin: .25rem .2rem 0 0; }
 .muted { color: #4d6079; }
 .alert, .notice { border-radius: .4rem; padding: .65rem .8rem; }

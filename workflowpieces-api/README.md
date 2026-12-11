@@ -30,7 +30,7 @@ Testy integracyjne (`npm test`) wymagają adresu osobnej bazy w `TEST_DATABASE_U
 
 W DBeaverze połącz się z bazą `workflowpieces` jako właściciel schematu (w Docker Compose: `workflow`). Przed uruchomieniem nowego API wykonaj cały [schema.sql](./sql/schema.sql) jako skrypt (`Alt+X`). Nie trzeba uruchamiać dodatkowej migracji ani usuwać wolumenu. Skrypt można wykonać ponownie.
 
-Aktualizacja nadaje identyfikatory plikom w tabeli `files`, aby jeden kawałek mógł mieć kilka obrazów i jeden film. Zachowuje dotychczasowe nazwy, ścieżki i powiązania. W starszych bazach uzupełnia też brakujące nazwy kawałków (`Kawałek #ID`) i usuwa kolumnę `pieces.typ`. Istniejące kawałki bez kategorii otrzymują kategorię „Bez kategorii”; skrypt tworzy ją w razie potrzeby.
+Aktualizacja nadaje identyfikatory plikom w tabeli `files`, aby jeden kawałek mógł mieć kilka obrazów i jeden film. Zachowuje dotychczasowe nazwy, ścieżki i powiązania. W starszych bazach uzupełnia też brakujące nazwy kawałków (`Kawałek #ID`) i usuwa kolumnę `pieces.typ`. Istniejące kawałki bez kategorii otrzymują kategorię „Bez kategorii”; skrypt tworzy ją w razie potrzeby. Tabele `tags` i `piece_tags` dodają obsługę tagów; istniejące kawałki początkowo nie mają tagów.
 
 ## Pierwszy administrator z SQL
 
@@ -58,6 +58,10 @@ Sam schemat nie tworzy konta. Zapytanie zwraca komunikat o utworzeniu aktywnego 
 | POST | /api/categories | Utworzenie kategorii | Admin |
 | PATCH | /api/categories/:id | Zmiana nazwy kategorii | Admin |
 | DELETE | /api/categories/:id | Usunięcie nieużywanej kategorii | Admin |
+| GET | /api/tags | Lista tagów | Bearer JWT |
+| POST | /api/tags | Utworzenie tagu | Admin |
+| PATCH | /api/tags/:id | Zmiana nazwy tagu | Admin |
+| DELETE | /api/tags/:id | Usunięcie nieużywanego tagu | Admin |
 | POST | /api/auth/login | Logowanie | Nie |
 | POST | /api/auth/refresh | Odświeżenie tokenów (rotacja) | refreshToken |
 | POST | /api/auth/logout | Unieważnienie refresh tokenu | refreshToken |
@@ -80,10 +84,16 @@ Administrator najpierw tworzy kategorię (`nazwa`, maks. 120 znaków). Kawałek 
 
 `GET /api/pieces` przyjmuje opcjonalne filtry `category_id` (identyfikator jednej kategorii), `nazwa` (fragment nazwy bez rozróżniania wielkości liter) i `aktywny` (`true` lub `false`). W `nazwa` skrajne białe znaki są pomijane, a pusty fragment nie zawęża wyników. Podane filtry muszą być spełnione jednocześnie; `total` liczy dopasowania przed paginacją.
 
+Administrator zarządza tagami jak kategoriami (`nazwa`, maks. 120 znaków). Usunięcie tagu przypisanego do dowolnego kawałka zwraca `409`. Kawałek może mieć wiele tagów lub nie mieć żadnego. Pole `tag_ids` w JSON to tablica unikalnych identyfikatorów tekstowych; przy edycji pominięcie pola zachowuje tagi, a pusta tablica usuwa wszystkie przypisania. W `multipart/form-data` pole `tag_ids` zawiera tablicę JSON, np. `["1","2"]` lub `[]`. Lista, szczegóły i odpowiedź zapisu zawierają `tagi` jako tablicę obiektów `{id,nazwa}`; historia przechowuje wcześniejsze tagi. Trwałe usunięcie kawałka usuwa jego przypisania, ale nie same tagi.
+
+Filtr `tag_ids=1,2` w `GET /api/pieces` wymaga obecności **wszystkich** podanych tagów. Można go łączyć z pozostałymi filtrami; wyniki i `total` uwzględniają filtrowanie przed paginacją.
+
 ```bash
 curl -X POST http://localhost:3000/api/users -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"username":"tester","email":"tester@example.com","password":"SilneHaslo123!","role":"user"}'
 curl -X POST http://localhost:3000/api/auth/login -H 'Content-Type: application/json' -d '{"email":"tester@example.com","password":"SilneHaslo123!"}'
 curl -X POST http://localhost:3000/api/categories -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"nazwa":"Przykładowa"}'
+curl -X POST http://localhost:3000/api/tags -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_ADMINA' -d '{"nazwa":"SQL"}'
+curl 'http://localhost:3000/api/pieces?tag_ids=1,2' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN'
 curl -X POST http://localhost:3000/api/pieces -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Przykładowy log","kawalek":"console.log(1)","category_id":"1","aktywny":true}'
 curl -X POST http://localhost:3000/api/pieces -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -F 'nazwa=Przykładowa galeria' -F 'category_id=1' -F 'kawalek=Opis' -F 'obraz=@pierwszy.png' -F 'obraz=@drugi.png' -F 'film=@film.mp4'
 curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/json' -H 'Authorization: Bearer TWOJ_ACCESS_TOKEN' -d '{"nazwa":"Log diagnostyczny"}'
@@ -106,8 +116,8 @@ curl -X PATCH http://localhost:3000/api/pieces/1 -H 'Content-Type: application/j
 
 ## Role i uprawnienia
 
-- `admin`: zarządza kategoriami, kontami (tworzenie, lista, zmiana roli, aktywności i hasła), wszystkimi kawałkami oraz historią.
-- `user`: logowanie, profil, odczyt kategorii, dodawanie, odczyt, edycja i dezaktywacja kawałków; brak dostępu do trwałego usuwania, zarządzania kategoriami i kontami oraz historii.
+- `admin`: zarządza kategoriami, tagami, kontami (tworzenie, lista, zmiana roli, aktywności i hasła), wszystkimi kawałkami oraz historią.
+- `user`: logowanie, profil, odczyt kategorii i tagów, dodawanie, odczyt, edycja i dezaktywacja kawałków; brak dostępu do trwałego usuwania, zarządzania kategoriami, tagami i kontami oraz historii.
 - Konta tworzy wyłącznie admin przez `POST /api/users`. Brak publicznej rejestracji.
 - Zablokowanie konta lub zmiana roli unieważnia refresh tokeny. Access token jest dodatkowo weryfikowany z bazą przy każdym żądaniu.
 - Nie można zablokować ostatniego aktywnego administratora ani odebrać sobie własnych uprawnień.

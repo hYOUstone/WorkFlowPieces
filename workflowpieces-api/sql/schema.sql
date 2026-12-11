@@ -40,6 +40,16 @@ ALTER TABLE pieces ALTER COLUMN category_id SET NOT NULL;
 
 CREATE INDEX IF NOT EXISTS pieces_active_idx ON pieces(aktywny);
 CREATE INDEX IF NOT EXISTS pieces_category_idx ON pieces(category_id);
+CREATE TABLE IF NOT EXISTS tags (
+ id BIGSERIAL PRIMARY KEY,
+ nazwa VARCHAR(120) NOT NULL UNIQUE CHECK (char_length(btrim(nazwa)) > 0)
+);
+CREATE TABLE IF NOT EXISTS piece_tags (
+ piece_id BIGINT NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
+ tag_id BIGINT NOT NULL REFERENCES tags(id),
+ PRIMARY KEY (piece_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS piece_tags_tag_idx ON piece_tags(tag_id, piece_id);
 CREATE TABLE IF NOT EXISTS files (
  piece_id BIGINT NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
  path TEXT NOT NULL UNIQUE,

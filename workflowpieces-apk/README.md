@@ -41,8 +41,12 @@ plików statycznych host musi także przekazywać `/api` do backendu.
 - Lista kawałków z paginacją, dodawanie, edycja oraz dezaktywacja.
   Lista aktualizuje się automatycznie po zmianie kategorii, statusu lub wpisaniu
   fragmentu nazwy (bez rozróżniania wielkości liter). Filtry można łączyć.
+  Można też zaznaczyć wiele tagów; wyświetlane są kawałki mające wszystkie wybrane tagi.
   Każdy kawałek wymaga wyboru kategorii z listy. Przed dodaniem pierwszego
   kawałka administrator musi utworzyć kategorię.
+  Tagi są opcjonalne. Administrator dodaje i edytuje je w widoku **Tagi**;
+  każdy użytkownik może przypisać wiele tagów podczas dodawania lub edycji kawałka.
+  Tag przypisany do kawałka trzeba najpierw z niego usunąć, aby go skasować.
   Nazwa jest widoczna na liście i wymagana przy dodawaniu oraz edycji. Formularz pokazuje limit pobrany z bazy przez API i liczy znaki Unicode po usunięciu skrajnych białych znaków.
   Formularz pokazuje osobne pola **Treść lub opis**, **Obrazy** i **Film**.
   Do jednego kawałka możesz dodać do 10 obrazów i jeden film, z opisem lub bez
@@ -51,6 +55,8 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   poczekaj na zakończenie zapisu pliku i wybierz go ponownie bez zamykania formularza.
   W kolumnie **Akcje** ikona oka otwiera podgląd także bez załączników, ołówek
   otwiera edycję, a przekreślone kółko dezaktywuje aktywny kawałek po potwierdzeniu.
+  Podczas podglądu, edycji lub dodawania lista i filtry są ukryte. Po zamknięciu
+  podglądu albo anulowaniu formularza wracają z zachowanymi filtrami.
   Po najechaniu na każdą ikonę pojawia się opis akcji.
   Jeśli są zdjęcia, przewijaj galerię w poziomie albo użyj
   przycisków **Poprzedni obraz** i **Następny obraz**.
