@@ -40,6 +40,8 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   Formularz pokazuje osobne pola **Treść lub opis**, **Obrazy** i **Film**.
   Do jednego kawałka możesz dodać do 10 obrazów i jeden film, z opisem lub bez
   niego. W edycji możesz dopisywać i usuwać pojedyncze obrazy, nie zmieniając filmu.
+  Film musi mieć mniej niż 100 MiB. Jeśli plik zmienił się po wybraniu,
+  poczekaj na zakończenie zapisu pliku i wybierz go ponownie bez zamykania formularza.
   W kolumnie **Akcje** ikona oka otwiera podgląd także bez załączników, ołówek
   otwiera edycję, a przekreślone kółko dezaktywuje aktywny kawałek po potwierdzeniu.
   Po najechaniu na każdą ikonę pojawia się opis akcji.
@@ -48,7 +50,8 @@ plików statycznych host musi także przekazywać `/api` do backendu.
   Kliknij zdjęcie, aby otworzyć powiększoną galerię. Przewijaj w poziomie,
   użyj przycisków lub strzałek na klawiaturze. **Esc** zamyka powiększenie
   i wraca do ostatnio oglądanego zdjęcia.
-  Film i przyciski pobierania są w tym samym panelu.
+  Film zajmuje całą dostępną szerokość panelu podglądu, zachowując swoje proporcje.
+  Przyciski pobierania są w tym samym panelu.
   Dezaktywowany kawałek pozostaje w bazie; można go ponownie aktywować w edycji.
 - Administrator może użyć ikony kosza w kolumnie **Akcje**, aby po potwierdzeniu
   trwale usunąć kawałek, jego załączniki i historię zmian. Może też tworzyć

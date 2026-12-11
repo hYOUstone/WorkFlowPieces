@@ -1,5 +1,6 @@
 import 'angular/angular.js';
 import { createApi } from './api.js';
+import { prepareFilmUpload } from './film-upload.js';
 import './styles.css';
 
 function AppController(api, $q, $scope, $window) {
@@ -125,21 +126,21 @@ function AppController(api, $q, $scope, $window) {
   vm.needsPieceText = (draft) => !vm.imageCount(draft) && !draft.filmUpload && (!draft.pliki.film || draft.removeFilm);
   vm.savePiece = () => run(() => {
     const { id, nazwa, kawalek, aktywny, pliki, imageUploads, removeImages, filmUpload, removeFilm } = vm.pieceDraft;
-    const removedIds = pliki.obrazy.filter((image) => removeImages[image.id]).map((image) => image.id);
-    const fields = { nazwa, aktywny, kawalek: kawalek ?? '' };
-    if (removeFilm) fields.usun_film = true;
-    let data = fields;
-    if (imageUploads.length || filmUpload) {
-      data = new $window.FormData();
-      for (const [field, value] of Object.entries(fields)) data.append(field, value);
-      for (const id of removedIds) data.append('usun_obrazy', id);
-      for (const image of imageUploads) data.append('obraz', image);
-      if (filmUpload) data.append('film', filmUpload);
-    } else if (removedIds.length) {
-      fields.usun_obrazy = removedIds;
-    }
-    return api.request(id ? 'PATCH' : 'POST', id ? piecePath(id) : '/pieces', {
-      data
+    return $q.resolve(filmUpload && prepareFilmUpload(filmUpload)).then((film) => {
+      const removedIds = pliki.obrazy.filter((image) => removeImages[image.id]).map((image) => image.id);
+      const fields = { nazwa, aktywny, kawalek: kawalek ?? '' };
+      if (removeFilm) fields.usun_film = true;
+      let data = fields;
+      if (imageUploads.length || film) {
+        data = new $window.FormData();
+        for (const [field, value] of Object.entries(fields)) data.append(field, value);
+        for (const id of removedIds) data.append('usun_obrazy', id);
+        for (const image of imageUploads) data.append('obraz', image);
+        if (film) data.append('film', film);
+      } else if (removedIds.length) {
+        fields.usun_obrazy = removedIds;
+      }
+      return api.request(id ? 'PATCH' : 'POST', id ? piecePath(id) : '/pieces', { data });
     }).then(() => {
       vm.pieceDraft = null;
       vm.notice = 'Zapisano kawałek.';
@@ -298,15 +299,13 @@ angular.module('workflowpieces', [])
     link(scope, element, attrs, model) {
       function selectFile() {
         const input = element[0];
+        const files = Array.from(input.files);
+        input.value = '';
+        if (!files.length) return;
         if (input.multiple) {
-          const files = Array.from(input.files);
-          input.value = '';
-          if (files.length) {
-            scope.$evalAsync(() => model.$setViewValue([...model.$viewValue, ...files]));
-          }
+          scope.$evalAsync(() => model.$setViewValue([...model.$viewValue, ...files]));
         } else {
-          const file = input.files[0];
-          scope.$evalAsync(() => model.$setViewValue(file));
+          scope.$evalAsync(() => model.$setViewValue(files[0]));
         }
       }
       element.on('change', selectFile);

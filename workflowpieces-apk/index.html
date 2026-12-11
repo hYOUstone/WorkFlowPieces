@@ -85,6 +85,10 @@
                    ng-change="vm.pieceDraft.removeFilm = false" ng-attr-accept="{{ vm.filmAccept }}"
                    aria-describedby="piece-content-hint">
             <p class="muted" ng-if="vm.pieceDraft.pliki.film">Obecny film: {{ vm.pieceDraft.pliki.film.nazwa }}</p>
+            <p ng-if="vm.pieceDraft.filmUpload">
+              Wybrany film: {{ vm.pieceDraft.filmUpload.name }}
+              <button type="button" class="secondary" ng-click="vm.pieceDraft.filmUpload = null">Usuń film z wyboru</button>
+            </p>
             <label class="check" ng-if="vm.pieceDraft.pliki.film && !vm.pieceDraft.filmUpload">
               <input type="checkbox" ng-model="vm.pieceDraft.removeFilm"> Usuń film
             </label>
