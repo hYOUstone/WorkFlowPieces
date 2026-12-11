@@ -16,12 +16,15 @@ docker compose up -d
 npm ci
 PORT=3002 npm start
 ```
+lub
+```bash
+sudo docker-compose up -d && npm ci && PORT=3002 npm start
+```
 
 W katalogu klienta:
 
 ```bash
-npm ci
-API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev
+npm ci && API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev
 ```
 
 Vite przekazuje żądania `/api` do backendu, więc klient nie potrzebuje danych
