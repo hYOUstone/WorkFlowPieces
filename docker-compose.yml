@@ -28,10 +28,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-}
       REFRESH_DAYS: ${REFRESH_DAYS:-}
-      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-4200}}
       UPLOAD_DIR: /home/node/uploads
     ports:
-      - "127.0.0.1:3002:3000"
+      - "127.0.0.1:${API_PORT:-3002}:3000"
     volumes:
       - type: bind
         source: ${UPLOAD_DIR:-./workflowpieces-api/uploads}
@@ -47,7 +47,7 @@ services:
     environment:
       API_PROXY_TARGET: http://api:3000
     ports:
-      - "127.0.0.1:4200:4200"
+      - "127.0.0.1:${FRONTEND_PORT:-4200}:4200"
     depends_on:
       - api
 volumes:

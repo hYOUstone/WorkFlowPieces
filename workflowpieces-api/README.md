@@ -11,8 +11,9 @@ uruchamianiu API poza Dockerem dopasuj także hasło w `DATABASE_URL` do
 ### Cała aplikacja w tle (Docker Compose)
 
 [Plik Compose](../docker-compose.yml) jest w głównym katalogu repozytorium.
-Jeśli API lub frontend już działają poza Dockerem na portach `3002` i `4200`,
-zatrzymaj te procesy przed uruchomieniem kontenerów. W głównym katalogu wykonaj:
+Jeśli API lub frontend już zajmują [wybrane porty](../README.md#porty-api-i-aplikacji)
+poza Dockerem, zatrzymaj te procesy przed uruchomieniem kontenerów.
+W głównym katalogu wykonaj:
 
 ```bash
 docker compose up -d --build
@@ -22,8 +23,8 @@ W instalacji z osobnym programem `docker-compose` zamiast `docker compose`
 użyj `docker-compose` z tymi samymi argumentami. Flaga `-d` pozwala zamknąć
 terminal bez zatrzymywania kontenerów, dopóki działa Docker.
 
-- Aplikacja: <http://localhost:4200>
-- Stan API i bazy: `curl -fsS http://localhost:3002/api/health`
+- Aplikacja: <http://localhost:4200> (port `FRONTEND_PORT`)
+- Stan API i bazy: `curl -fsS http://localhost:3002/api/health` (port `API_PORT`)
 - Logi: `docker compose logs -f api frontend`
 - Zatrzymanie wszystkich trzech usług bez usuwania danych:
   `docker compose stop`

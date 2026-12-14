@@ -13,8 +13,9 @@ Po przygotowaniu konfiguracji API w głównym katalogu repozytorium wykonaj:
 docker compose up -d --build
 ```
 
-Otwórz <http://localhost:4200>. Dzięki `-d` nie trzeba zostawiać otwartego
-terminala ani uruchamiać API i Vite przez `nohup`.
+Otwórz <http://localhost:4200> lub użyj innego portu ustawionego w
+[`FRONTEND_PORT`](../README.md#porty-api-i-aplikacji). Dzięki `-d` nie trzeba
+zostawiać otwartego terminala ani uruchamiać API i Vite przez `nohup`.
 
 ### Uruchomienie frontendu przez npm
 
