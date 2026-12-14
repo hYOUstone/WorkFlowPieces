@@ -1,0 +1,54 @@
+name: workflowpieces-api
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: workflowpieces
+      POSTGRES_USER: workflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./workflowpieces-api/sql/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "workflow", "-d", "workflowpieces"]
+      interval: 5s
+      retries: 10
+  api:
+    build: ./workflowpieces-api
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      DATABASE_URL: postgres://db:5432/workflowpieces
+      PGUSER: workflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-}
+      REFRESH_DAYS: ${REFRESH_DAYS:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      UPLOAD_DIR: /home/node/uploads
+    ports:
+      - "127.0.0.1:3002:3000"
+    volumes:
+      - type: bind
+        source: ${UPLOAD_DIR:-./workflowpieces-api/uploads}
+        target: /home/node/uploads
+        bind:
+          create_host_path: false
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build: ./workflowpieces-apk
+    restart: unless-stopped
+    environment:
+      API_PROXY_TARGET: http://api:3000
+    ports:
+      - "127.0.0.1:4200:4200"
+    depends_on:
+      - api
+volumes:
+  postgres_data:

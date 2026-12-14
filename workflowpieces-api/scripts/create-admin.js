@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../src/env.js';
 import bcrypt from 'bcryptjs';
 import {query,pool} from '../src/db.js';
 const [username,email,password]=process.argv.slice(2);

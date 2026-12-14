@@ -6,69 +6,29 @@ nie do wdrożenia produkcyjnego.
 
 ## Uruchomienie
 
-Wymagany Node.js 20 lub 22+. Najpierw uruchom PostgreSQL i backend z katalogu
-[workflowpieces-api](../workflowpieces-api). Domyślnie klient łączy się z backendem
-na porcie `3000`.
+Najprościej uruchomić [całą aplikację w Docker Compose](../workflowpieces-api/README.md#cała-aplikacja-w-tle-docker-compose).
+Po przygotowaniu konfiguracji API w głównym katalogu repozytorium wykonaj:
 
 ```bash
-/home/cinqu/PROJECTS/WorkFlowPieces
-```
-_____________________________________________________________________________
-W katalogu API:
-```bash
-docker compose up -d
-npm ci
-PORT=3002 npm start
-```
-lub
-```bash
-sudo docker-compose up -d && npm ci && PORT=3002 npm start
+docker compose up -d --build
 ```
 
-lub W TLE (trybie tło – uruchomienie w tle)
-```bash
-sudo docker-compose up -d && npm ci && {
-  nohup env PORT=3002 node src/server.js >> api-background.log 2>&1 &
-  echo "PID API: $!"
-}
-```
+Otwórz <http://localhost:4200>. Dzięki `-d` nie trzeba zostawiać otwartego
+terminala ani uruchamiać API i Vite przez `nohup`.
 
-Do namierzenia tego procesu PID użyj polecenia:
-```bash
-ss -ltnp 'sport = :3002'
-```
-i ubicia
-```bash
-kill <PID>
-```
+### Uruchomienie frontendu przez npm
 
-
-_____________________________________________________________________________
-W katalogu klienta:
+Wymagany Node.js 20 lub 22+. Najpierw uruchom [bazę i API](../workflowpieces-api/README.md#api-uruchamiane-przez-npm).
+Ustaw `API_PROXY_TARGET` w głównym `.env`, jeśli API działa na innym
+porcie niż `3000`. Możesz też nadpisać adres dla pojedynczego uruchomienia:
 
 ```bash
 npm ci && API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev
 ```
 
-lub w tle (tryb tła – uruchomienie w tle)
-```bash
-npm ci && {
-  nohup env API_PROXY_TARGET=http://127.0.0.1:3002 ./node_modules/.bin/vite >> frontend.log 2>&1 &
-  echo "PID frontendu: $!"
-}
-```
-Do namierzenia tego procesu PID użyj polecenia:
-```bash
-ss -ltnp 'sport = :4200'
-```
-i ubicia
-```bash
-kill <PID>
-```
-
-_____________________________________________________________________________
-Vite przekazuje żądania `/api` do backendu, więc klient nie potrzebuje danych
-logowania do PostgreSQL ani zmian w CORS. `npm test` sprawdza obsługę sesji.
+Bez `API_PROXY_TARGET` Vite przekazuje żądania `/api` na port `3000`, więc
+klient nie potrzebuje danych logowania do PostgreSQL ani zmian w CORS.
+`npm test` sprawdza obsługę sesji.
 `npm run build` tworzy pliki statyczne w `dist/`; `npm run preview` pozwala
 sprawdzić ten build lokalnie z tym samym proxy. Przy samodzielnym hostowaniu
 plików statycznych host musi także przekazywać `/api` do backendu.

@@ -1,16 +1,52 @@
 # WorkFlowPieces REST API
 
-Serwer Node.js + Express + PostgreSQL. Node.js >=20.
+Serwer Node.js + Express + PostgreSQL. Przy uruchamianiu poza Dockerem wymagany Node.js >=20.
 
 ## Start
 
-1. `cp .env.example .env`
-2. W `.env` ustaw `JWT_SECRET` (min. 32 losowe znaki), `POSTGRES_PASSWORD` oraz popraw `DATABASE_URL` tak, aby hasło było takie samo jak `POSTGRES_PASSWORD`.
-3. `docker compose up -d`. Jeśli baza już istnieje, wykonaj [aktualizację schematu](#aktualizacja-istniejącej-bazy).
-4. `npm install`
-5. `npm run dev`
-6. Utwórz pierwszego administratora [z SQL](#pierwszy-administrator-z-sql) lub poleceniem `npm run create-admin -- LOGIN EMAIL HASLO`.
-7. Test: `curl http://localhost:3000/api/health`
+Przygotuj [główny plik `.env`](../README.md#pierwsze-uruchomienie). Przy
+uruchamianiu API poza Dockerem dopasuj także hasło w `DATABASE_URL` do
+`POSTGRES_PASSWORD`. W kontenerze Compose ustawia adres bazy automatycznie.
+
+### Cała aplikacja w tle (Docker Compose)
+
+[Plik Compose](../docker-compose.yml) jest w głównym katalogu repozytorium.
+Jeśli API lub frontend już działają poza Dockerem na portach `3002` i `4200`,
+zatrzymaj te procesy przed uruchomieniem kontenerów. W głównym katalogu wykonaj:
+
+```bash
+docker compose up -d --build
+```
+
+W instalacji z osobnym programem `docker-compose` zamiast `docker compose`
+użyj `docker-compose` z tymi samymi argumentami. Flaga `-d` pozwala zamknąć
+terminal bez zatrzymywania kontenerów, dopóki działa Docker.
+
+- Aplikacja: <http://localhost:4200>
+- Stan API i bazy: `curl -fsS http://localhost:3002/api/health`
+- Logi: `docker compose logs -f api frontend`
+- Zatrzymanie wszystkich trzech usług bez usuwania danych:
+  `docker compose stop`
+
+Domyślnie wyłączenie silnika Docker również zatrzymuje kontenery. Jeśli Docker
+ma włączone `live-restore`, najpierw użyj `stop`, aby zamknąć usługi projektu.
+
+Zachowana nazwa projektu `workflowpieces-api` pozwala użyć dotychczasowego
+wolumenu `postgres_data`. Załączniki pozostają w [uploads/](./uploads/).
+Jeśli używasz innego katalogu, ustaw `UPLOAD_DIR` na jego pełną ścieżkę na
+hoście. Katalog musi istnieć i być zapisywalny dla użytkownika kontenera
+(`node`, UID 1000).
+
+Jeśli baza wymaga [aktualizacji schematu](#aktualizacja-istniejącej-bazy),
+wykonaj ją przed uruchomieniem nowego API. Na nowej bazie [utwórz pierwszego
+administratora](#pierwszy-administrator-z-sql).
+
+### API uruchamiane przez npm
+
+1. W głównym katalogu uruchom samą bazę: `docker compose up -d db`. Jeśli baza już istnieje, wykonaj [aktualizację schematu](#aktualizacja-istniejącej-bazy).
+2. W katalogu API wykonaj `npm ci`, następnie `npm run dev`.
+3. Utwórz pierwszego administratora [z SQL](#pierwszy-administrator-z-sql) lub poleceniem `npm run create-admin -- LOGIN EMAIL HASLO`.
+4. Test: `curl http://localhost:3000/api/health`
 
 Na serwerze uruchom API z tego katalogu na wolnym porcie, np. `3002`:
 
@@ -18,7 +54,7 @@ Na serwerze uruchom API z tego katalogu na wolnym porcie, np. `3002`:
 PORT=3002 npm start
 ```
 
-`PORT` z polecenia ma pierwszeństwo przed wartością w `.env`. Tego samego portu
+`PORT` z polecenia ma pierwszeństwo przed wartością w głównym `.env`. Tego samego portu
 użyj w żądaniach (np. `curl http://localhost:3002/api/health`) i w konfiguracji
 reverse proxy, jeśli z niego korzystasz.
 
